@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build & Framework caches
+dist/
+.astro/
+.cloudflare/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,41 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import CurriculumProgress from '../components/core/CurriculumProgress';
+
+const lessons = (await getCollection('lessons')).sort(
+  (a, b) => a.data.moduleNumber - b.data.moduleNumber
+);
+
+const lessonMetadata = lessons.map((lesson) => ({
+  slug: lesson.slug,
+  title: lesson.data.title,
+  moduleNumber: lesson.data.moduleNumber,
+  phase: lesson.data.phase,
+  durationMinutes: lesson.data.durationMinutes,
+  description: lesson.data.description,
+  keyOutcomes: lesson.data.keyOutcomes,
+  hasPythonLab: lesson.data.hasPythonLab,
+}));
+---
+
+<BaseLayout
+  title="Full Curriculum"
+  description="Complete 10-module Artificial Intelligence curriculum from first principles to production systems."
+>
+  <section class="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16">
+    <header class="mb-10">
+      <span class="text-xs font-semibold uppercase tracking-wider text-[#1a73e8]">
+        Structured A–Z Roadmap
+      </span>
+      <h1 class="mt-2 text-3xl sm:text-4xl font-bold tracking-tight text-[#202124]">
+        Complete Artificial Intelligence Curriculum
+      </h1>
+      <p class="mt-3 max-w-2xl text-sm sm:text-base text-[#5f6368] leading-relaxed">
+        Follow these {lessons.length} modules in order to build rock-solid mastery from zero prior AI experience through modern Large Language Models, Agents, RAG, Fine-Tuning, and Production Inference.
+      </p>
+    </header>
+
+    <CurriculumProgress client:load lessons={lessonMetadata} />
+  </section>
+</BaseLayout>

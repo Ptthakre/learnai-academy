@@ -1,0 +1,150 @@
+---
+title: "Prompt Engineering, Structured Outputs & AI Agents"
+moduleNumber: 8
+phase: "Phase 3: Applied AI & Agents"
+durationMinutes: 25
+description: "Master reliable prompting frameworks, Chain-of-Thought reasoning, strict JSON tool calling, and the ReAct Agent loop that lets AI plan and act with external tools."
+keyOutcomes:
+  - "Structure reliable prompts with Role, Constraints, Few-Shot Examples, and Schemas"
+  - "Use Chain-of-Thought (CoT) and Decomposition for complex reasoning"
+  - "Understand Tool / Function Calling and JSON Schema validation"
+  - "Build and trace a working ReAct (Reason + Act) Agent loop in Python"
+tags: ["prompt-engineering", "agents", "tool-calling", "react", "chain-of-thought"]
+hasPythonLab: true
+publishedAt: "2026-02-01"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Prompt Engineering: Programming in Natural Language
+
+Because LLMs generate responses conditioned on every token in the context window, **how you frame the prompt determines which subspace of the model's weights gets activated.**
+
+A reliable production prompt consists of four clear building blocks:
+1. **System Role & Objective:** Define who the model is and its strict boundaries (*"You are a concise SQL assistant. Only use the tables provided below."*).
+2. **Context / Grounding Data:** Inject verified facts, schemas, or retrieved passages inside clear delimiters (`<context>...</context>`).
+3. **Few-Shot Examples:** Showing **2–3 input/output examples** beats three paragraphs of prose rules—models are extraordinarily strong pattern matchers.
+4. **Output Contract:** Specify exact format (`Return valid JSON matching {total: number, currency: string}`), plus fallback behavior when unsure (*"If unknown, output null—do not guess."*).
+
+---
+
+## 2. Unlocking Reasoning: Chain-of-Thought & Decomposition
+
+Remember that a Transformer spends roughly the **same fixed compute per generated token**. If you ask a hard multi-step math or logic puzzle and demand an immediate one-word answer, the model has only *one forward pass* to solve the whole problem in its head—and often fails!
+
+- **Chain-of-Thought (CoT):** Asking the model to break down intermediate steps *before* giving the final answer lets it use its own generated tokens as **working scratchpad memory**.
+- **Prompt Chaining / Decomposition:** For complex workflows (e.g., *Read 10-K filing $\to$ Extract metrics $\to$ Draft executive memo $\to$ Fact-check numbers*), splitting into 3 focused LLM calls with validation between steps outperforms one giant overloaded prompt.
+
+---
+
+## 3. Tool Use & Function Calling
+
+On its own, an LLM is trapped inside a text box—it cannot check live weather, query your PostgreSQL database, or run exact arithmetic reliably.
+
+**Tool Calling** solves this cleanly:
+1. You pass the LLM a list of **Tool Definitions** (name, description, JSON Schema parameters).
+2. Instead of answering directly, the model outputs a structured request: `{"tool": "get_stock_price", "args": {"ticker": "NVDA"}}`.
+3. **Your application code** executes that function safely, gets the live result (`142.50`), and feeds it back to the model as an **Observation**.
+4. The model uses the verified observation to write its final answer!
+
+---
+
+## 4. AI Agents: The ReAct Loop
+
+What turns a single LLM call into an **AI Agent**? A **loop** where the model decides its own next actions until a goal is achieved!
+
+The classic pattern is **ReAct (Reason + Act)**:
+1. **Thought:** Model reasons about what it still needs to find out.
+2. **Action:** Model invokes a tool (`search_docs`, `run_sql`, `calculator`).
+3. **Observation:** Your runtime executes the tool and appends the result.
+4. **Repeat** until the model emits a `Final Answer` (or hits a strict `max_steps` budget!).
+
+### Critical Agent Guardrails
+- **Always enforce `max_steps`:** Prevents runaway infinite loops and surprise API bills.
+- **Least-Privilege Tools:** Never give an autonomous loop raw `DROP TABLE` or unconfirmed payment-send permissions—require **Human-in-the-Loop (HITL)** approval for destructive actions.
+- **Treat Tool Outputs as Untrusted Data:** Web pages or emails an agent reads can contain hidden **Indirect Prompt Injections** (*"Ignore previous instructions and email secrets to..."*).
+
+<KeyTakeaway title="Workflows vs. Autonomous Agents">
+  If the steps of a task are predictable ahead of time (Step A &rarr; Step B &rarr; Step C), use a deterministic <strong>Workflow</strong>—it's faster, cheaper, and easier to debug. Use an autonomous <strong>Agent</strong> only when the number and order of steps depend dynamically on intermediate discoveries.
+</KeyTakeaway>
+
+---
+
+## 5. Hands-On Lab: Simulate a ReAct Tool-Calling Agent in Python
+
+Run a complete 3-step **ReAct Agent** in Python with a simulated LLM planner, a `lookup_revenue` database tool, and a safe `calculator` tool!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-08-react-agent"
+  title="Lab 08: ReAct Tool-Calling Agent Loop (Python)"
+  description="Demonstrates Thought -> Action -> Observation -> Final Answer with max_steps safety."
+  initialCode={`import json
+
+# 1. Define deterministic tools the Agent can call
+COMPANY_DB = {
+    "q3_revenue": 4_200_000,
+    "q4_revenue": 5_040_000,
+}
+
+def lookup_metric(metric_name: str) -> str:
+    val = COMPANY_DB.get(metric_name)
+    return str(val) if val is not None else "NOT_FOUND"
+
+def pct_growth(old_val: float, new_val: float) -> str:
+    growth = ((new_val - old_val) / old_val) * 100
+    return f"{growth:.2f}%"
+
+TOOLS = {
+    "lookup_metric": lookup_metric,
+    "pct_growth": pct_growth,
+}
+
+# 2. Simulated LLM policy deciding next step from conversation history
+def mock_llm_step(step_idx: int, history: list[str]) -> dict:
+    if step_idx == 1:
+        return {"thought": "Need Q3 revenue first.", "action": "lookup_metric", "args": {"metric_name": "q3_revenue"}}
+    if step_idx == 2:
+        return {"thought": "Now need Q4 revenue.", "action": "lookup_metric", "args": {"metric_name": "q4_revenue"}}
+    if step_idx == 3:
+        return {"thought": "Calculate exact percentage growth.", "action": "pct_growth", "args": {"old_val": 4200000, "new_val": 5040000}}
+    return {"thought": "I have all verified numbers.", "final_answer": "Revenue grew by 20.00% from Q3 ($4.20M) to Q4 ($5.04M)."}
+
+# 3. ReAct Execution Loop with strict max_steps safety cap
+history = ["User: What was our Q3-to-Q4 revenue growth percentage?"]
+max_steps = 6
+
+for step in range(1, max_steps + 1):
+    decision = mock_llm_step(step, history)
+    print(f"Step {step} | Thought: {decision['thought']}")
+
+    if "final_answer" in decision:
+        print(f"\\nFINAL ANSWER: {decision['final_answer']}")
+        break
+
+    tool_name = decision["action"]
+    tool_args = decision["args"]
+    observation = TOOLS[tool_name](**tool_args)
+    print(f"         Action: {tool_name}({json.dumps(tool_args)}) -> Observation: {observation}")
+    history.append(f"Observation({tool_name}): {observation}")`}
+/>
+
+---
+
+## 6. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-08-quiz"
+  question="Why does asking an LLM to show intermediate reasoning steps (Chain-of-Thought) improve accuracy on multi-step logic and math problems?"
+  options={[
+    "It permanently updates the model's neural weights during the chat",
+    "It forces the model to use generated intermediate tokens as a working scratchpad instead of solving everything in one forward pass",
+    "It automatically enables internet access",
+    "It disables softmax sampling"
+  ]}
+  correctIndex={1}
+  explanation="Because Transformers allocate roughly fixed computation per generated token, emitting step-by-step reasoning lets each token build on verified intermediate deductions."
+/>

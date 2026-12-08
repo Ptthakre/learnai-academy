@@ -1,0 +1,26 @@
+---
+import { getCollection } from 'astro:content';
+import LessonLayout from '../../layouts/LessonLayout.astro';
+
+export async function getStaticPaths() {
+  const lessons = (await getCollection('lessons')).sort(
+    (a, b) => a.data.moduleNumber - b.data.moduleNumber
+  );
+
+  return lessons.map((lesson, index) => ({
+    params: { slug: lesson.slug },
+    props: {
+      lesson,
+      prevLesson: index > 0 ? lessons[index - 1] : null,
+      nextLesson: index < lessons.length - 1 ? lessons[index + 1] : null,
+    },
+  }));
+}
+
+const { lesson, prevLesson, nextLesson } = Astro.props;
+const { Content } = await lesson.render();
+---
+
+<LessonLayout lesson={lesson} prevLesson={prevLesson} nextLesson={nextLesson}>
+  <Content />
+</LessonLayout>

@@ -1,0 +1,134 @@
+---
+title: "Embeddings, Semantic Space & Vector Databases"
+moduleNumber: 7
+phase: "Phase 3: Applied AI & Agents"
+durationMinutes: 25
+description: "Learn how AI converts text, code, and images into geometric coordinates so computers can search by meaning rather than exact keywords—plus how HNSW vector indexes scale to millions of documents."
+keyOutcomes:
+  - "Understand dense vector embeddings and semantic geometry"
+  - "Compare Cosine Similarity, Dot Product, and Euclidean Distance"
+  - "Choose document chunking strategies that preserve retrieval accuracy"
+  - "Understand HNSW indexing and quantization for fast vector search"
+tags: ["embeddings", "vector-database", "cosine-similarity", "hnsw", "semantic-search"]
+hasPythonLab: true
+publishedAt: "2026-01-24"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import CosineSimilaritySandbox from '../../components/interactive/CosineSimilaritySandbox';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Meaning as Coordinates in Space
+
+Traditional search (`Ctrl+F` or SQL `LIKE`) checks exact characters. If a user searches `"quarterly revenue dip"` and your report is titled `"Q3 sales contraction"`, keyword search returns **zero results**.
+
+**Embeddings** solve this by passing text through an encoder neural network that maps any sentence into a fixed-length list of numbers (typically `384` to `3,072` dimensions) called a **dense vector**. In this geometric space:
+- Sentences with similar meanings land at **nearly the same coordinates**, even with zero shared words.
+- Famous geometric relationships emerge naturally: $\vec{\text{King}} - \vec{\text{Man}} + \vec{\text{Woman}} \approx \vec{\text{Queen}}$.
+
+---
+
+## 2. Measuring Similarity: Cosine vs. Dot Product vs. $L_2$
+
+Once your query and documents are vectors $\mathbf{q}, \mathbf{d} \in \mathbb{R}^D$, how do we rank which documents match best?
+
+### Cosine Similarity (Most Common)
+Measures the **angle** between two vectors, ignoring length differences:
+
+$$\cos(\theta) = \frac{\mathbf{q} \cdot \mathbf{d}}{\|\mathbf{q}\|_2 \, \|\mathbf{d}\|_2} = \frac{\sum_{i=1}^{D} q_i d_i}{\sqrt{\sum q_i^2}\sqrt{\sum d_i^2}}$$
+
+- `+1.0`: Identical semantic direction.
+- `0.0`: Unrelated (orthogonal).
+- `-1.0`: Opposite direction.
+
+### Unit Normalization & Dot Product Shortcut
+If you normalize every vector to unit length ($\|\mathbf{v}\|_2 = 1$) once when saving it to your database, the denominator becomes `1.0`—making Cosine Similarity **identical to a simple Dot Product** ($\mathbf{q} \cdot \mathbf{d}$), which runs dramatically faster on CPUs and GPUs!
+
+Explore how vector direction controls search ranking interactively below:
+
+<CosineSimilaritySandbox client:visible />
+
+---
+
+## 3. Chunking Strategy: The Hidden Quality Lever
+
+If you convert an entire 60-page PDF into **one** embedding vector, all 60 pages get averaged together into a blurry summary—so specific paragraphs become impossible to find.
+
+Instead, production AI systems split documents into **chunks** before embedding:
+1. **Fixed-Size / Recursive Splitting:** Split into ~300–500 token chunks with a 10–15% overlap (e.g., 50 tokens) so sentences straddling a boundary aren't cut in half.
+2. **Structure-Aware Chunking:** Split along Markdown headings, code functions, or HTML sections so every chunk stays topically coherent.
+3. **Metadata Attachment:** Store `source_url`, `page_number`, `date`, and `access_role` alongside each vector so searches can filter *before* ranking.
+
+---
+
+## 4. Scaling to Millions of Vectors: HNSW & Quantization
+
+Comparing one query against 10,000 vectors takes a few milliseconds. Comparing against **100 million vectors** one-by-one (exact $O(N \cdot D)$ scan) is far too slow.
+
+Vector databases (`pgvector`, Qdrant, Pinecone, Milvus, FAISS) solve this with **Approximate Nearest Neighbor (ANN)** indexes:
+
+- **HNSW (Hierarchical Navigable Small World):** Builds a multi-layer proximity graph—like express highways on top and neighborhood streets at the bottom. A search jumps across coarse highways in $O(\log N)$ steps and zooms in on the top-$k$ neighbors in `<15ms` with ~98–99% recall.
+- **Quantization (FP32 $\to$ INT8 / Binary):** Storing 1M vectors of `1536` dimensions in 32-bit floats takes **~6.1 GB of RAM** (plus graph overhead). Compressing each dimension to 8-bit integers (**Scalar Quantization**) cuts RAM by **4&times;** while retaining ~99% search quality when paired with exact rescoring of the top 50 candidates.
+
+<KeyTakeaway title="Hybrid Search Beats Pure Vectors">
+  Dense embeddings excel at synonyms and concepts, but can blur exact identifiers like error code <code>ERR_502</code> or part number <code>XJ-904</code>. Combining keyword search (BM25) with vector search gives you the best of both worlds.
+</KeyTakeaway>
+
+---
+
+## 5. Hands-On Lab: Build a Semantic Vector Search Engine in NumPy
+
+Run a complete normalized vector search engine in Python—compute L2 norms, project a query vector, and rank documents using matrix multiplication `D_norm @ q_norm`.
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-06-vector-search"
+  title="Lab 06: Normalized Vector Search Engine (NumPy)"
+  description="Pre-normalizes document embeddings and performs fast dot-product cosine ranking."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+# 4-dim semantic space: [Finance, Engineering, Security, Customer]
+docs = [
+    ("Q4 Cloud Infrastructure Cost Audit", np.array([0.85, 0.65, 0.20, 0.10])),
+    ("SOC2 Data Privacy & PII Retention Policy", np.array([0.15, 0.30, 0.95, 0.40])),
+    ("Enterprise Onboarding Churn Analysis", np.array([0.70, 0.10, 0.25, 0.90])),
+    ("HNSW Vector Index Latency Benchmarks", np.array([0.10, 0.96, 0.10, 0.05])),
+]
+
+# Stack & L2-normalize all document vectors at ingestion time
+titles = [t for t, _ in docs]
+D = np.vstack([v for _, v in docs])
+D_norm = D / np.linalg.norm(D, axis=1, keepdims=True)
+
+# Query: "How do we cut cloud compliance and database costs?"
+q = np.array([0.75, 0.60, 0.65, 0.10])
+q_norm = q / np.linalg.norm(q)
+
+# Single matrix-vector dot product gives exact Cosine Similarity!
+scores = D_norm @ q_norm
+ranked_indices = np.argsort(scores)[::-1]
+
+print("Top Semantic Search Matches:")
+for rank, idx in enumerate(ranked_indices, start=1):
+    print(f"  #{rank}  cosine={scores[idx]:.4f}  |  {titles[idx]}")`}
+/>
+
+---
+
+## 6. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-06-quiz"
+  question="Why do production vector pipelines normalize document embeddings to unit L2 length (||v|| = 1) when indexing?"
+  options={[
+    "To delete negative numbers from the vectors",
+    "Because for unit vectors, Cosine Similarity simplifies to a pure Dot Product—avoiding repeated square-root calculations at query time",
+    "Because HNSW graphs crash on non-normalized vectors",
+    "To reduce vector dimensions from 1536 down to 2"
+  ]}
+  correctIndex={1}
+  explanation="Cosine similarity divides the dot product by ||q|| * ||d||. When both vectors have norm 1, Cosine Similarity equals the simple dot product, unlocking fast SIMD matrix operations."
+/>

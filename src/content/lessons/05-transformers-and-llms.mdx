@@ -1,0 +1,149 @@
+---
+title: "Transformers & How Large Language Models Work"
+moduleNumber: 5
+phase: "Phase 2: Deep Learning & Transformers"
+durationMinutes: 30
+description: "Step inside the architecture behind ChatGPT, Claude, and Gemini: tokenization, positional encoding, Query-Key-Value self-attention, autoregressive decoding, and sampling."
+keyOutcomes:
+  - "Understand next-token prediction and autoregressive generation"
+  - "Experiment with subword BPE tokenization interactively"
+  - "Master Scaled Dot-Product Self-Attention (Q, K, V) and causal masking"
+  - "Control Temperature, Top-k, and Top-p decoding parameters"
+tags: ["transformers", "llm", "self-attention", "tokenization", "softmax"]
+hasPythonLab: true
+publishedAt: "2026-01-20"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import TokenizerSandbox from '../../components/interactive/TokenizerSandbox';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. The Core Loop: Next-Token Prediction
+
+Every modern Large Language Model (LLM) works through one surprisingly unified loop: **given all tokens seen so far, predict a probability score for every token in the vocabulary for what comes next.**
+
+When you ask *"What is the capital of France?"*, the model does not look up a database row. It runs the prompt through dozens of Transformer layers, outputs probabilities (`"Paris": 98.4%`, `"The": 0.6%`, ...), picks one token, appends it to the prompt, and repeats until it emits an `END` token.
+
+> **Why Hallucinations Happen:** Because an LLM is a probabilistic next-token predictor—not a verified fact database—if a prompt asks about an obscure fact it barely saw during training, it smoothly predicts words that *sound* statistically plausible rather than saying "I don't know."
+
+---
+
+## 2. Step 1: Tokenization & Positional Encoding
+
+Neural networks only understand numbers, not strings. Before anything enters a Transformer:
+
+1. **Subword Tokenization (BPE):** Text is split into common chunks called **tokens** (about 3–4 English characters on average). Common words like `" apple"` become 1 token; rare words split into pieces (`"un" + "believ" + "able"`).
+2. **Embedding Lookup:** Each integer token ID looks up a row in a giant table $E \in \mathbb{R}^{|V| \times d_{\text{model}}}$ to get its initial vector.
+3. **Positional Encoding (RoPE):** Because Transformers inspect all words simultaneously instead of left-to-right like RNNs, they inject position information (today almost universally **Rotary Position Embeddings / RoPE**) so the model knows word 1 comes before word 5.
+
+Test how text fragments into tokens—and affects tensor shapes and API costs—right below:
+
+<TokenizerSandbox client:visible />
+
+---
+
+## 3. Step 2: Inside Self-Attention ($Q, K, V$)
+
+Suppose you read the sentence: *"The animal didn't cross the street because **it** was too tired."* How does the model know **"it"** refers to **"animal"** and not **"street"**?
+
+**Self-Attention** lets every token dynamically look around the sentence and gather context from whichever other tokens are relevant.
+
+Each token vector $x_i$ creates three specialized projections via learned weight matrices:
+- **Query ($Q$):** *"What information am I looking for?"* (e.g., `"it"` asks: *who is tired?*)
+- **Key ($K$):** *"What do I contain / advertise?"* (e.g., `"animal"` advertises: *living creature, subject*)
+- **Value ($V$):** *"If you attend to me, here is the meaning I will pass along."*
+
+### The Scaled Dot-Product Attention Equation
+
+$$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{Q K^T}{\sqrt{d_k}} + M_{\text{causal}}\right) V$$
+
+Let's read each piece left to right:
+1. **$Q K^T$:** Computes dot-product similarity between every Query and every Key (high score = strong match!).
+2. **$/ \sqrt{d_k}$:** Divides by the square root of head dimension $d_k$ so numbers stay moderate and softmax gradients don't vanish.
+3. **$+ M_{\text{causal}}$:** Adds $-\infty$ to **future tokens** ($j > i$) so during training, token #3 cannot cheat by peeking at token #4!
+4. **$\text{softmax}(\dots)$:** Turns raw scores into positive attention weights summing to `1.0` per row.
+5. **$\times V$:** Blends the Value vectors according to those weights!
+
+### Multi-Head Attention & Feed-Forward MLP
+Real Transformers don't run just 1 attention head—they run **8 to 128 attention heads in parallel** (one head tracks grammar, another tracks pronouns, another tracks code indentation), followed by a **Feed-Forward MLP** block (which acts like factual memory storage), wrapped in **Residual Connections** and **RMSNorm**.
+
+<KeyTakeaway title="Why Context Length Has a Memory Cost">
+  Because every token compares against every prior token ($Q K^T$), compute scales quadratically $O(N^2)$ with prompt length $N$. During generation, previously computed $K$ and $V$ vectors are cached in GPU memory (the <strong>KV Cache</strong>) so the model doesn't recompute past tokens on every word.
+</KeyTakeaway>
+
+---
+
+## 4. Step 3: Sampling — Turning Probabilities Into Words
+
+At the final layer, logits $z$ pass through **Temperature ($\tau$)** softmax:
+
+$$P(x_{t+1} = v) = \frac{\exp(z_v / \tau)}{\sum_j \exp(z_j / \tau)}$$
+
+- **Temperature $\tau \to 0$ (Greedy):** Always picks the single highest-probability token. Best for math, JSON, SQL, and deterministic code.
+- **Temperature $\tau \approx 0.7 - 1.0$:** Gives lower-ranked tokens a chance, producing natural, creative prose.
+- **Top-$k$ / Top-$p$ (Nucleus Sampling):** Cuts off the absurdly unlikely tail (e.g., Top-$p = 0.9$ keeps only the smallest set of top tokens whose cumulative probability reaches 90%) so creative sampling doesn't output gibberish.
+
+---
+
+## 5. Hands-On Lab: Causal Self-Attention in NumPy
+
+Run the exact Scaled Dot-Product Attention formula inside Python! Watch how the causal mask zeroes out future tokens (`0.000`) while allowing `"approved"` to attend strongly to `"bank"`.
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-05-attention"
+  title="Lab 05: Transformer Causal Self-Attention (NumPy)"
+  description="Computes Q @ K^T / sqrt(d_k), causal masking, softmax attention weights, and Value blending."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+tokens = ["The", "bank", "approved"]
+d_k = 4
+
+# Toy Query & Key vectors: shape (seq_len=3, d_k=4)
+Q = np.array([
+    [1.0, 0.2, 0.0, 0.1],   # "The"
+    [0.1, 1.4, 0.8, 0.2],   # "bank"
+    [0.2, 1.3, 0.9, 0.5],   # "approved" (closely related to "bank")
+])
+K = Q.copy()
+V = np.eye(3, d_k)
+
+# 1. Scaled dot-product similarity
+scores = (Q @ K.T) / np.sqrt(d_k)
+
+# 2. Causal mask: prevent token i from seeing future tokens j > i
+mask = np.triu(np.ones((3, 3)), k=1).astype(bool)
+scores = np.where(mask, -1e9, scores)
+
+# 3. Softmax attention weights
+exp_scores = np.exp(scores - np.max(scores, axis=-1, keepdims=True))
+weights = exp_scores / np.sum(exp_scores, axis=-1, keepdims=True)
+
+print("Causal Attention Weights (rows=Query token, cols=Key token):")
+for i, tok in enumerate(tokens):
+    row = "  ".join(f"{tokens[j]}:{weights[i, j]:.3f}" for j in range(3))
+    print(f"  {tok:<10} -> {row}")
+
+output = weights @ V
+print("\\nContextualized Output Tensor shape:", output.shape)`}
+/>
+
+---
+
+## 6. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-05-quiz"
+  question="In a decoder-only Transformer (like GPT or Llama), what is the exact purpose of the Causal Mask during training?"
+  options={[
+    "To compress the model weights to 4-bit integers",
+    "To block each token from attending to future tokens so the model genuinely learns to predict the next token without cheating",
+    "To remove stop-words like 'the' and 'and' from the prompt",
+    "To increase temperature during creative writing"
+  ]}
+  correctIndex={1}
+  explanation="Because Transformers process an entire training sequence in parallel, setting upper-triangular attention scores to -infinity guarantees token t can only gather information from tokens 1..t."
+/>

@@ -1,0 +1,160 @@
+---
+title: "Neural Networks & Backpropagation"
+moduleNumber: 3
+phase: "Phase 2: Deep Learning & Transformers"
+durationMinutes: 28
+description: "Discover how stacking simple artificial neurons with non-linear activations creates universal function approximators—and how Backpropagation trains millions or billions of weights."
+keyOutcomes:
+  - "Understand artificial neurons, weights, and matrix multiplication"
+  - "Explain why non-linear activations (ReLU, GELU, Sigmoid) are essential"
+  - "Trace Backpropagation intuitively via the Chain Rule"
+  - "Train a 2-layer neural network in NumPy to solve the XOR problem"
+tags: ["neural-networks", "backpropagation", "relu", "mlp", "deep-learning"]
+hasPythonLab: true
+publishedAt: "2026-01-12"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. From One Neuron to a Deep Network
+
+In Module 02, our single-line model computed one weighted sum: $\hat{y} = \mathbf{w} \cdot \mathbf{x} + b$. An **artificial neuron** does the exact same thing, plus one extra twist: it passes the result through an **activation function** $\sigma$:
+
+$$a = \sigma(\mathbf{w} \cdot \mathbf{x} + b)$$
+
+When you place dozens or thousands of neurons side-by-side in a **Layer**, and stack multiple layers together so the outputs of Layer 1 become the inputs of Layer 2, you get a **Multi-Layer Perceptron (MLP)**—the foundation of Deep Learning:
+
+- **Input Layer:** Raw numbers (pixel intensities, tabular features, or token embeddings).
+- **Hidden Layers:** Intermediate feature detectors. In vision, Layer 1 detects edges; Layer 2 detects eyes and wheels; Layer 3 detects faces and cars.
+- **Output Layer:** Final prediction (class probabilities or continuous value).
+
+In vectorized matrix form, an entire layer of $h$ neurons runs in a single GPU matrix multiplication:
+
+$$H = \sigma(X W + \mathbf{b})$$
+
+---
+
+## 2. Why Non-Linear Activations Are Non-Negotiable
+
+Wait—why bother putting $\sigma$ between layers?
+
+Here is a mathematical fact: if you multiply two linear matrices without any non-linear function in between, $(XW_1)W_2 = X(W_1 W_2) = X W_{\text{combined}}$. A 100-layer linear network collapses into the exact same power as a **single straight line**! It can never learn curved boundaries or solve even the simple **XOR logic gate** (`(0,0)->0, (0,1)->1, (1,0)->1, (1,1)->0`).
+
+Activation functions bend space so neural networks can approximate **any continuous function** (the Universal Approximation Theorem):
+
+| Activation | Formula | Where It's Used &amp; Why |
+| :--- | :--- | :--- |
+| **ReLU** | $\max(0, z)$ | Fast, avoids vanishing gradients for $z > 0$; classic deep learning workhorse. |
+| **GELU** | $z \cdot \Phi(z)$ | Smooth curve near zero; standard inside GPT, BERT, and modern Transformers. |
+| **Sigmoid** | $\frac{1}{1 + e^{-z}}$ | Squashes any number into $(0, 1)$; ideal for binary probability outputs. |
+| **Softmax** | $\frac{e^{z_i}}{\sum_j e^{z_j}}$ | Turns raw logits into a valid probability distribution summing to `1.0`. |
+
+---
+
+## 3. Backpropagation: How Blame Flows Backward
+
+In a network with 100 million weights, how do we know which weights caused a mistake at the output?
+
+**Backpropagation** is simply the **Chain Rule of calculus** applied cleanly in reverse from the output loss back toward the input:
+
+$$\frac{\partial \mathcal{L}}{\partial w_1} = \frac{\partial \mathcal{L}}{\partial \hat{y}} \cdot \frac{\partial \hat{y}}{\partial h} \cdot \frac{\partial h}{\partial w_1}$$
+
+Think of it like a restaurant kitchen:
+1. **Forward Pass:** Ingredients (inputs) pass from prep cook $\to$ line cook $\to$ plating $\to$ customer (prediction). The customer rates the dish (Loss).
+2. **Backward Pass:** If the dish is too salty, the head chef walks **backward** station by station: *"Plating wasn't at fault, line cook added double soy sauce, prep cook also salted the broth."* Each station gets its exact share of blame ($\frac{\partial \mathcal{L}}{\partial w}$) and adjusts next time!
+
+### Why Deep Networks Used to Fail (and What Fixed Them)
+In the 1990s, stacking more than ~5 layers failed because multiplying small Sigmoid derivatives repeatedly caused gradients to shrink to zero (**Vanishing Gradients**). Three breakthroughs solved this:
+1. **ReLU / GELU activations** (gradients don't shrink for positive values).
+2. **Residual / Skip Connections** ($y = F(x) + x$, popularized by ResNets and used in every Transformer—giving gradients an unobstructed express highway backward).
+3. **LayerNorm / RMSNorm** (keeps activation scales steady across layers).
+
+<KeyTakeaway title="Every Modern AI Framework Automates Backprop">
+  Tools like <strong>PyTorch</strong> record every operation during your Forward Pass as a computation graph, then call <code>loss.backward()</code> to execute the Chain Rule across billions of parameters in milliseconds.
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: Solve XOR With a 2-Layer Neural Network in NumPy
+
+A straight line can **never** separate XOR (`(0,0)->0`, `(0,1)->1`, `(1,0)->1`, `(1,1)->0`). Run this pure-NumPy 2-layer neural network—complete with forward pass, sigmoid activations, and manual backpropagation—to watch it bend space and reach ~99% accuracy!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-03-xor-mlp"
+  title="Lab 03: 2-Layer Neural Network Solving XOR (Pure NumPy)"
+  description="Implements forward propagation and backpropagation from scratch without PyTorch."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+np.random.seed(42)
+
+# XOR dataset: 4 inputs, 4 targets
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=float)
+y = np.array([[0], [1], [1], [0]], dtype=float)
+
+def sigmoid(z):
+    return 1.0 / (1.0 + np.exp(-z))
+
+def sigmoid_deriv(a):
+    return a * (1.0 - a)
+
+# Architecture: 2 inputs -> 4 hidden neurons -> 1 output neuron
+W1 = np.random.randn(2, 4) * 1.5
+b1 = np.zeros((1, 4))
+W2 = np.random.randn(4, 1) * 1.5
+b2 = np.zeros((1, 1))
+
+lr = 0.5
+for epoch in range(1, 4001):
+    # --- Forward Pass ---
+    h = sigmoid(X @ W1 + b1)          # shape (4, 4)
+    y_hat = sigmoid(h @ W2 + b2)      # shape (4, 1)
+
+    # Binary cross-entropy / MSE loss
+    loss = np.mean((y - y_hat) ** 2)
+
+    # --- Backward Pass (Chain Rule) ---
+    d_y_hat = 2 * (y_hat - y) / len(X)
+    d_z2 = d_y_hat * sigmoid_deriv(y_hat)
+    dW2 = h.T @ d_z2
+    db2 = np.sum(d_z2, axis=0, keepdims=True)
+
+    d_h = d_z2 @ W2.T
+    d_z1 = d_h * sigmoid_deriv(h)
+    dW1 = X.T @ d_z1
+    db1 = np.sum(d_z1, axis=0, keepdims=True)
+
+    # --- Gradient Descent Step ---
+    W2 -= lr * dW2
+    b2 -= lr * db2
+    W1 -= lr * dW1
+    b1 -= lr * db1
+
+    if epoch in (1, 500, 2000, 4000):
+        print(f"Epoch {epoch:>4} | Loss = {loss:.5f}")
+
+print("\\nFinal XOR Predictions:")
+for inp, target, pred in zip(X, y, y_hat):
+    print(f"  Input {inp.astype(int).tolist()} -> Target: {int(target[0])} | Predicted: {pred[0]:.4f}")`}
+/>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-03-quiz"
+  question="What happens if you build a 20-layer neural network using only matrix multiplications and biases, with NO non-linear activation functions (no ReLU, GELU, or Sigmoid)?"
+  options={[
+    "It learns 20x faster because there is less math",
+    "It mathematically collapses into a single linear transformation and cannot learn curved or XOR-like patterns",
+    "It automatically becomes a Transformer",
+    "Backpropagation becomes impossible"
+  ]}
+  correctIndex={1}
+  explanation="The product of linear transformations is always another linear transformation. Non-linear activations between layers are what allow deep neural networks to represent complex, curved functions."
+/>

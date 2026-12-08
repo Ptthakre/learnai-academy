@@ -1,0 +1,128 @@
+---
+title: "RAG, Hybrid Search & Fine-Tuning (LoRA)"
+moduleNumber: 9
+phase: "Phase 3: Applied AI & Agents"
+durationMinutes: 25
+description: "Learn how to customize AI for private data and specialized tasks: compare Prompting, Retrieval-Augmented Generation (RAG), Hybrid RRF search, and Parameter-Efficient Fine-Tuning (LoRA / QLoRA)."
+keyOutcomes:
+  - "Choose accurately between Prompting, RAG, and Fine-Tuning"
+  - "Design a production RAG pipeline with Hybrid Search and Reranking"
+  - "Understand Low-Rank Adaptation (LoRA) and QLoRA memory math"
+  - "Implement Reciprocal Rank Fusion (RRF) and LoRA parameter math in Python"
+tags: ["rag", "fine-tuning", "lora", "qlora", "hybrid-search", "rrf"]
+hasPythonLab: true
+publishedAt: "2026-02-05"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Customizing AI: Prompting vs. RAG vs. Fine-Tuning
+
+Once you start building real AI applications, you immediately hit a wall: general models don't know your private company documents, live inventory, or domain style.
+
+There are **three** ways to customize an AI system—and choosing the wrong one wastes months of engineering time:
+
+- **Prompt Engineering (Sticky Notes):** Put rules and examples directly into the prompt. Fast, \$0 training cost, ideal for tone, formatting, and short context.
+- **RAG — Retrieval-Augmented Generation (Open-Book Exam):** Dynamically search your private database at query time and paste the top relevant excerpts into the prompt. Best for **changing facts, citations, and per-user access permissions**.
+- **Fine-Tuning (Medical Residency):** Update the model's weights on hundreds or thousands of curated examples. Best for **specialized style, strict domain jargon, or distilling a massive slow model into a tiny fast one**—NOT for memorizing mutable facts!
+
+| Criterion | Prompting | RAG | Fine-Tuning (LoRA) |
+| :--- | :--- | :--- | :--- |
+| **Knowledge Freshness** | Static / manual | Real-time (seconds) | Stale until retrained |
+| **Verifiable Citations** | None | Direct page/URL citations | Cannot cite reliably |
+| **Data Access Control** | N/A | Filter chunks per user role | Secrets hard to unlearn |
+| **Best Use Case** | Task instructions | Private knowledge &amp; Q&amp;A | Style, format, latency reduction |
+
+---
+
+## 2. Production RAG Architecture
+
+A naive RAG demo simply embeds a query, grabs 3 chunks, and prompts an LLM. A **production-grade RAG pipeline** adds four key upgrades:
+
+1. **Metadata Pre-Filtering:** Restrict search to documents the logged-in user actually has permission to read (`department == "legal"`).
+2. **Hybrid Retrieval (BM25 + Dense Vectors):** Dense embeddings understand synonyms (*"salary"* $\leftrightarrow$ *"compensation"*), while BM25 keyword search nails exact error codes (`ERR_502`), product SKUs, and acronyms.
+3. **Reciprocal Rank Fusion (RRF):** Combines the keyword ranking and vector ranking into one unified list without needing tricky score normalization:
+   $$\text{RRF}(d) = \sum_{r \in \text{retrievers}} \frac{1}{k + \text{rank}_r(d)}, \quad k = 60$$
+4. **Cross-Encoder Reranking:** Take the top `50` candidates from fast retrieval and score each `(query, chunk)` pair jointly with a specialized reranker model, keeping only the top `5` sharpest passages for the LLM.
+
+---
+
+## 3. Fine-Tuning Efficiently: LoRA & QLoRA
+
+Retraining all 70 billion parameters of a modern model requires hundreds of thousands of dollars in H100 GPUs and risks **catastrophic forgetting** (erasing general reasoning).
+
+**LoRA (Low-Rank Adaptation)** solves this brilliantly:
+1. **Freeze** the original pretrained weight matrix $W_0 \in \mathbb{R}^{d \times k}$ completely (no gradient updates!).
+2. Attach two tiny trainable low-rank matrices $B \in \mathbb{R}^{d \times r}$ and $A \in \mathbb{R}^{r \times k}$ where rank $r$ is small (e.g., `8`, `16`, or `64`):
+
+$$W' = W_0 + \frac{\alpha}{r} B A$$
+
+Because $r \ll d$, trainable parameters drop by **99%+**! **QLoRA** takes this one step further by compressing the frozen base model $W_0$ to **4-bit NormalFloat (NF4)** precision—making it possible to fine-tune massive 70B-class models on a single 48GB GPU.
+
+<KeyTakeaway title="The Golden Rule: RAG for Knowledge, Fine-Tuning for Behavior">
+  Mature AI systems frequently combine both: use <strong>RAG</strong> to fetch verified, up-to-the-minute facts with access control, and optionally <strong>LoRA Fine-Tuning</strong> to teach a fast small model how to synthesize those retrieved snippets with domain precision.
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: Hybrid RRF Ranker & LoRA Memory Calculator
+
+Run a working **Reciprocal Rank Fusion** hybrid search merger and calculate exact **LoRA trainable parameter compression** in Python!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-09-rag-lora"
+  title="Lab 09: Hybrid RRF Retrieval & LoRA Parameter Savings"
+  description="Fuses BM25 lexical + vector rankings with RRF and computes LoRA rank-16 savings."
+  initialCode={`# Part 1: Reciprocal Rank Fusion (BM25 Keyword + Dense Vector)
+bm25_ranking = ["doc_err_502", "doc_auth_guide", "doc_billing_faq"]
+vector_ranking = ["doc_auth_guide", "doc_sso_setup", "doc_err_502"]
+
+k = 60
+rrf_scores = {}
+
+for rank, doc_id in enumerate(bm25_ranking, start=1):
+    rrf_scores[doc_id] = rrf_scores.get(doc_id, 0.0) + 1.0 / (k + rank)
+
+for rank, doc_id in enumerate(vector_ranking, start=1):
+    rrf_scores[doc_id] = rrf_scores.get(doc_id, 0.0) + 1.0 / (k + rank)
+
+print("=== Hybrid RRF Retrieval Ranking ===")
+for doc_id, score in sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True):
+    print(f"  {doc_id:<16} -> RRF = {score:.5f}")
+
+# Part 2: LoRA Parameter Compression (e.g. Llama-class 32-layer attention)
+d_model = 4096
+num_layers = 32
+adapted_projections = 4  # Q, K, V, O matrices per layer
+rank_r = 16
+
+full_params = num_layers * adapted_projections * (d_model * d_model)
+lora_params = num_layers * adapted_projections * (rank_r * (d_model + d_model))
+reduction_pct = (1 - lora_params / full_params) * 100
+
+print("\\n=== LoRA Parameter Efficiency (r=16) ===")
+print(f"  Frozen Base Params   : {full_params:,}")
+print(f"  Trainable LoRA Params: {lora_params:,}")
+print(f"  Parameter Reduction  : {reduction_pct:.2f}%")`}
+/>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-09-quiz"
+  question="A legal firm wants an AI assistant that answers questions over 50,000 client contracts, cites exact clause numbers, and ensures associates only see contracts for their assigned clients. Which architecture fits best?"
+  options={[
+    "Fine-tune an LLM on all 50,000 contracts every night",
+    "Permission-filtered Hybrid RAG with source metadata and clause citations",
+    "Set temperature to 1.0 so the model recalls more contracts",
+    "Copy and paste all 50,000 contracts into the system prompt"
+  ]}
+  correctIndex={1}
+  explanation="RAG enforces strict per-user document permissions before retrieval, updates immediately when new contracts arrive, and provides verifiable source citations."
+/>

@@ -1,0 +1,110 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    background-color: #ffffff;
+    color: #202124;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-white text-[#202124] antialiased selection:bg-[#d2e3fc] selection:text-[#174ea6];
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #f8f9fa;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #dadce0;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #bdc1c6;
+  }
+}
+
+/* Google AI subtle dot canvas */
+.google-dots {
+  background-image: radial-gradient(#e8eaed 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Google 4-color top accent rule */
+.google-accent-bar {
+  background: linear-gradient(
+    90deg,
+    #4285f4 0%,
+    #4285f4 25%,
+    #ea4335 25%,
+    #ea4335 50%,
+    #fbbc04 50%,
+    #fbbc04 75%,
+    #34a853 75%,
+    #34a853 100%
+  );
+}
+
+/* Clean Google Developers / Colab inspired prose styling */
+.prose {
+  color: #3c4043;
+}
+
+.prose h2 {
+  @apply text-[#202124] font-semibold tracking-tight scroll-mt-24 border-b border-[#e8eaed] pb-2.5;
+}
+
+.prose h3 {
+  @apply text-[#202124] font-semibold tracking-tight scroll-mt-24;
+}
+
+.prose strong {
+  @apply text-[#202124] font-semibold;
+}
+
+.prose a {
+  @apply text-[#1a73e8] font-medium no-underline hover:underline;
+}
+
+.prose pre {
+  @apply bg-[#1e1f20] text-[#e8eaed] border border-[#dadce0] rounded-2xl text-sm leading-relaxed shadow-google-sm;
+}
+
+.prose code:not(pre code) {
+  @apply bg-[#f1f3f4] text-[#202124] px-1.5 py-0.5 rounded-md border border-[#e8eaed] font-mono text-[0.85em];
+}
+
+.prose code:not(pre code)::before,
+.prose code:not(pre code)::after {
+  content: none;
+}
+
+.prose blockquote {
+  @apply border-l-4 border-[#1a73e8] bg-[#f8f9fa] rounded-r-xl py-2 px-4 text-[#3c4043] not-italic;
+}
+
+.prose table {
+  @apply border-collapse w-full text-sm rounded-xl overflow-hidden;
+}
+
+.prose th {
+  @apply bg-[#f8f9fa] text-[#202124] font-semibold text-left px-3.5 py-2.5 border border-[#dadce0];
+}
+
+.prose td {
+  @apply px-3.5 py-2.5 border border-[#dadce0] text-[#3c4043];
+}
+
+.katex {
+  color: #202124;
+}

@@ -1,0 +1,123 @@
+---
+title: "How Frontier LLMs Are Trained: Pretraining, Scaling & RLHF"
+moduleNumber: 6
+phase: "Phase 2: Deep Learning & Transformers"
+durationMinutes: 25
+description: "Follow the full 3-stage training lifecycle that turns random weights into a helpful reasoning assistant: Pretraining, Supervised Fine-Tuning (SFT), and Preference Alignment (RLHF / DPO)."
+keyOutcomes:
+  - "Understand the 3 stages of LLM creation: Pretraining, SFT, and Alignment"
+  - "Interpret Cross-Entropy Loss and Perplexity"
+  - "Understand Chinchilla Scaling Laws (Compute, Parameters, Tokens)"
+  - "See how RLHF, DPO, and Reasoning RL shape model behavior"
+tags: ["pretraining", "rlhf", "dpo", "scaling-laws", "perplexity"]
+hasPythonLab: true
+publishedAt: "2026-01-28"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. A Base Model Is NOT an Assistant
+
+When a company spends tens of millions of dollars pretraining an LLM on trillions of web pages, books, and code repositories, the resulting **Base Model** is *not* a helpful chatbot.
+
+If you ask a raw Base Model: *"What are 3 healthy breakfast ideas?"*, it might reply: *"What are 3 healthy lunch ideas? What are 3 healthy dinner ideas?"*—because it has only learned to **continue internet documents**, not follow instructions!
+
+Turning raw weights into a safe, helpful assistant requires a **3-stage training pipeline**:
+
+| Stage | Goal | Dataset Size | Result |
+| :--- | :--- | :--- | :--- |
+| **1. Pretraining** | Learn language, world knowledge, and coding patterns | 2T–15T+ tokens (web, books, code) | **Base Model** (raw next-token predictor) |
+| **2. Supervised Fine-Tuning (SFT)** | Learn chat format and instruction following | 10K–1M curated prompt/response pairs | **Instruct Model** (answers questions cleanly) |
+| **3. Preference Alignment (RLHF / DPO)** | Align with human taste, helpfulness, and safety | 50K–1M+ `(prompt, chosen, rejected)` comparisons | **Aligned Assistant** (refuses harm, prefers clarity) |
+
+---
+
+## 2. Stage 1: Pretraining & Scaling Laws
+
+During Pretraining, the model predicts every next token in massive text streams using **Cross-Entropy Loss**. Engineers monitor **Perplexity**:
+
+$$\text{Perplexity} = \exp(\mathcal{L}_{\text{CE}})$$
+
+Intuitively, Perplexity measures **how confused the model is**—a perplexity of `8` means the model's uncertainty is equivalent to guessing among `8` equally likely next words. Lower perplexity = better language modeling.
+
+### Chinchilla Scaling Laws
+AI labs discovered a remarkably predictable mathematical rule: **Validation Loss drops smoothly as a power law when you scale Compute ($C$), Parameters ($N$), and Training Tokens ($D$) together.**
+
+- **Chinchilla Optimal Ratio (~20 tokens per parameter):** To train a 70B-parameter model compute-optimally, you need ~1.4 trillion tokens.
+- **Inference-Optimal Overtraining:** Today's open models (like Llama 8B or Qwen 7B) intentionally train on **15 trillion tokens** (2,000&times; tokens per parameter!) because paying extra GPU cost *once* during training makes the final small model cheap and fast for billions of users forever.
+
+---
+
+## 3. Stage 2 & 3: SFT, RLHF, DPO & Reasoning RL
+
+### Supervised Fine-Tuning (SFT)
+Human writers and verified synthetic pipelines create high-quality conversations formatted with special role tokens (`<system>`, `<user>`, `<assistant>`). Training on these examples teaches the model *when to answer* and *when to stop talking*.
+
+### RLHF vs. DPO
+Even after SFT, two responses can both be factually valid while one is much clearer, safer, and better formatted.
+1. **RLHF (Reinforcement Learning from Human Feedback):**
+   - Humans rank pairs of model outputs (`Response A > Response B`).
+   - A **Reward Model** learns to score responses like a human judge.
+   - **PPO (Proximal Policy Optimization)** nudges the LLM to maximize Reward Model scores while staying close (via KL penalty) to the SFT model so it doesn't hack the reward with nonsense.
+2. **DPO (Direct Preference Optimization):**
+   - Skips training a separate Reward Model altogether! Directly optimizes the LLM on `(chosen, rejected)` pairs with a simple closed-form classification loss—far simpler and more stable.
+
+### The Latest Leap: Reasoning RL (Test-Time Compute)
+Modern reasoning models add another RL stage over **verifiable tasks** (math proofs, unit-tested code): the model is rewarded when its final answer passes automated verification, teaching it to **think step-by-step in a hidden scratchpad**, backtrack from mistakes, and spend extra inference compute on harder problems.
+
+<KeyTakeaway title="Pretraining Builds Knowledge; Post-Training Shapes Behavior">
+  Almost all world facts and coding ability come from <strong>Pretraining</strong>. SFT and RLHF/DPO don't cram vast new encyclopedias into the model—they unlock and steer the capabilities already learned during pretraining.
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: Cross-Entropy Loss, Perplexity & Temperature Sampling
+
+Simulate how next-token probabilities translate into Cross-Entropy Loss, Perplexity, and Temperature-controlled sampling in Python!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-07-perplexity"
+  title="Lab 07: Cross-Entropy Loss, Perplexity & Temperature (NumPy)"
+  description="Computes training loss, perplexity, and compares greedy vs. creative sampling."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+vocab = ["Paris", "Lyon", "London", "banana", "the"]
+# Raw model logits after predicting next token for "The capital of France is"
+logits = np.array([5.2, 2.1, 1.4, -2.0, 0.3])
+
+def softmax_temp(z, temp=1.0):
+    scaled = z / temp
+    e = np.exp(scaled - np.max(scaled))
+    return e / np.sum(e)
+
+for temp in [0.2, 1.0, 2.0]:
+    probs = softmax_temp(logits, temp=temp)
+    true_prob = probs[0]  # "Paris" is index 0
+    ce_loss = -np.log(true_prob)
+    perplexity = np.exp(ce_loss)
+    dist = " | ".join(f"{w}:{p:.2f}" for w, p in zip(vocab, probs))
+    print(f"Temp={temp:<3} -> Loss={ce_loss:.4f}, Perplexity={perplexity:.2f}")
+    print(f"           Probs: {dist}")`}
+/>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-07-quiz"
+  question="What is the primary role of Supervised Fine-Tuning (SFT) and RLHF/DPO after Pretraining?"
+  options={[
+    "To teach the model grammar and English vocabulary from scratch",
+    "To transform a raw next-token document completer into an instruction-following, helpful, and safe assistant",
+    "To replace the Transformer attention mechanism with an RNN",
+    "To store external company PDFs inside a vector database"
+  ]}
+  correctIndex={1}
+  explanation="Pretraining gives the model broad knowledge and language fluency, while SFT and RLHF/DPO align it to follow user instructions, refuse unsafe requests, and format responses helpfully."
+/>

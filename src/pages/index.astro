@@ -1,0 +1,190 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import TokenizerSandbox from '../components/interactive/TokenizerSandbox';
+
+const lessons = (await getCollection('lessons')).sort(
+  (a, b) => a.data.moduleNumber - b.data.moduleNumber
+);
+
+const phaseConfig = [
+  {
+    name: 'Phase 1: Foundations',
+    pill: 'bg-[#e8f0fe] text-[#1967d2]',
+    dot: 'bg-[#4285f4]',
+  },
+  {
+    name: 'Phase 2: Deep Learning & Transformers',
+    pill: 'bg-[#fce8e6] text-[#c5221f]',
+    dot: 'bg-[#ea4335]',
+  },
+  {
+    name: 'Phase 3: Applied AI & Agents',
+    pill: 'bg-[#e6f4ea] text-[#137333]',
+    dot: 'bg-[#34a853]',
+  },
+  {
+    name: 'Phase 4: Production Systems',
+    pill: 'bg-[#fef7e0] text-[#b06000]',
+    dot: 'bg-[#fbbc04]',
+  },
+];
+
+const totalMinutes = lessons.reduce((acc, l) => acc + l.data.durationMinutes, 0);
+---
+
+<BaseLayout title="Complete A–Z Artificial Intelligence Academy">
+  <!-- Hero Section -->
+  <section class="relative overflow-hidden border-b border-[#e8eaed] google-dots">
+    <div class="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#e8f0fe]/45 via-white/70 to-white"></div>
+
+    <div class="relative mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
+      <div class="inline-flex items-center gap-2.5 rounded-full border border-[#dadce0] bg-white px-4 py-1.5 text-xs font-medium text-[#3c4043] shadow-google-sm">
+        <span class="inline-flex items-center gap-1" aria-hidden="true">
+          <span class="h-2 w-2 rounded-full bg-[#4285f4]"></span>
+          <span class="h-2 w-2 rounded-full bg-[#ea4335]"></span>
+          <span class="h-2 w-2 rounded-full bg-[#fbbc04]"></span>
+          <span class="h-2 w-2 rounded-full bg-[#34a853]"></span>
+        </span>
+        <span>Complete A–Z AI Curriculum &bull; {lessons.length} Interactive Modules &bull; ~{Math.round(totalMinutes / 60)} Hours</span>
+      </div>
+
+      <h1 class="mt-7 max-w-4xl text-4xl sm:text-6xl font-bold tracking-tight text-[#202124] leading-[1.08]">
+        Learn Artificial Intelligence from
+        <span class="bg-gradient-to-r from-[#4285f4] via-[#9b72cb] to-[#d96570] bg-clip-text text-transparent">
+          first principles to mastery.
+        </span>
+      </h1>
+
+      <p class="mt-5 max-w-2xl text-base sm:text-lg text-[#5f6368] leading-relaxed">
+        Everything you need to understand and build AI in one structured place—starting from &ldquo;What is AI?&rdquo; and gradient descent all the way through neural networks, Transformers, RAG, fine-tuning, AI agents, and production deployment.
+      </p>
+
+      <div class="mt-8 flex flex-wrap items-center gap-3">
+        <a
+          href="/lessons/01-what-is-ai"
+          class="inline-flex items-center gap-2 rounded-full bg-[#1a73e8] px-6 py-3 text-sm font-medium text-white hover:bg-[#1557b0] shadow-google-sm transition-all"
+        >
+          Start Learning From Scratch &rarr;
+        </a>
+        <a
+          href="/curriculum"
+          class="inline-flex items-center gap-2 rounded-full border border-[#dadce0] bg-white px-6 py-3 text-sm font-medium text-[#1a73e8] hover:bg-[#f8f9fa] hover:border-[#d2e3fc] transition-all"
+        >
+          Browse All {lessons.length} Modules
+        </a>
+      </div>
+
+      <!-- Google Material Value Cards -->
+      <div class="mt-14 grid grid-cols-1 gap-5 sm:grid-cols-3">
+        <div class="rounded-2xl border border-[#e8eaed] bg-white p-6 shadow-google-sm hover:shadow-google-md transition-shadow">
+          <div class="inline-flex items-center gap-2 rounded-full bg-[#e8f0fe] px-3 py-1 text-xs font-semibold text-[#1967d2]">
+            01 &bull; Clear Intuition
+          </div>
+          <h2 class="mt-3 text-lg font-semibold text-[#202124]">Built for True Beginners</h2>
+          <p class="mt-2 text-sm text-[#5f6368] leading-relaxed">
+            Every concept opens with plain-English analogies and visual examples before introducing the math and equations behind how models work.
+          </p>
+        </div>
+
+        <div class="rounded-2xl border border-[#e8eaed] bg-white p-6 shadow-google-sm hover:shadow-google-md transition-shadow">
+          <div class="inline-flex items-center gap-2 rounded-full bg-[#fce8e6] px-3 py-1 text-xs font-semibold text-[#c5221f]">
+            02 &bull; Learn by Doing
+          </div>
+          <h2 class="mt-3 text-lg font-semibold text-[#202124]">Interactive Labs &amp; Code</h2>
+          <p class="mt-2 text-sm text-[#5f6368] leading-relaxed">
+            Test tokenizers, explore semantic vector space, train neural nets, and run live Python AI exercises inside every module.
+          </p>
+        </div>
+
+        <div class="rounded-2xl border border-[#e8eaed] bg-white p-6 shadow-google-sm hover:shadow-google-md transition-shadow">
+          <div class="inline-flex items-center gap-2 rounded-full bg-[#e6f4ea] px-3 py-1 text-xs font-semibold text-[#137333]">
+            03 &bull; Complete Roadmap
+          </div>
+          <h2 class="mt-3 text-lg font-semibold text-[#202124]">Everything in One Place</h2>
+          <p class="mt-2 text-sm text-[#5f6368] leading-relaxed">
+            Covers Classical ML, Deep Learning, LLMs, Prompting, Agents, Vector Databases, LoRA Fine-Tuning, Evals, Safety, and Inference Scaling.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Preview -->
+  <section class="mx-auto max-w-6xl px-4 pt-14 sm:px-6">
+    <div class="mb-2">
+      <span class="text-xs font-semibold uppercase tracking-wider text-[#1a73e8]">Hands-On Preview</span>
+      <h2 class="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#202124]">
+        See How AI Reads Your Text
+      </h2>
+      <p class="mt-1.5 text-sm sm:text-base text-[#5f6368]">
+        Before an AI model understands a question, it breaks every word into subword pieces called tokens. Try typing below.
+      </p>
+    </div>
+
+    <TokenizerSandbox client:visible />
+  </section>
+
+  <!-- Complete 4-Phase Roadmap -->
+  <section class="mx-auto max-w-6xl px-4 pt-12 sm:px-6">
+    <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <span class="text-xs font-semibold uppercase tracking-wider text-[#1a73e8]">Complete Syllabus</span>
+        <h2 class="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#202124]">Your A–Z AI Learning Path</h2>
+      </div>
+      <a href="/curriculum" class="text-sm font-medium text-[#1a73e8] hover:underline">
+        Track Your Progress &rarr;
+      </a>
+    </div>
+
+    <div class="space-y-12">
+      {phaseConfig.map((phase) => {
+        const phaseLessons = lessons.filter((l) => l.data.phase === phase.name);
+        if (phaseLessons.length === 0) return null;
+        return (
+          <div>
+            <div class="mb-4 flex items-center gap-2.5 border-b border-[#e8eaed] pb-2.5">
+              <span class={`h-2.5 w-2.5 rounded-full ${phase.dot}`}></span>
+              <h3 class="text-sm font-semibold uppercase tracking-wider text-[#202124]">
+                {phase.name}
+              </h3>
+            </div>
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {phaseLessons.map((lesson) => {
+                const padded = String(lesson.data.moduleNumber).padStart(2, '0');
+                return (
+                  <a
+                    href={`/lessons/${lesson.slug}`}
+                    class="group flex flex-col justify-between rounded-2xl border border-[#dadce0] bg-white p-5 hover:border-[#1a73e8]/50 hover:shadow-google-md transition-all"
+                  >
+                    <div>
+                      <div class="flex items-center justify-between text-xs">
+                        <span class={`rounded-full px-2.5 py-0.5 font-semibold ${phase.pill}`}>
+                          Module {padded}
+                        </span>
+                        <span class="font-medium text-[#5f6368]">{lesson.data.durationMinutes} min</span>
+                      </div>
+                      <h4 class="mt-3 text-base font-semibold text-[#202124] group-hover:text-[#1a73e8] transition-colors">
+                        {lesson.data.title}
+                      </h4>
+                      <p class="mt-2 text-xs sm:text-sm text-[#5f6368] leading-relaxed">
+                        {lesson.data.description}
+                      </p>
+                    </div>
+
+                    <div class="mt-5 pt-3 border-t border-[#f1f3f4] flex items-center justify-between text-xs font-medium">
+                      <span class="text-[#5f6368]">
+                        {lesson.data.hasPythonLab ? 'Includes Python Lab' : 'Concept & Quiz'}
+                      </span>
+                      <span class="text-[#1a73e8] group-hover:translate-x-0.5 transition-transform">Read &rarr;</span>
+                    </div>
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  </section>
+</BaseLayout>

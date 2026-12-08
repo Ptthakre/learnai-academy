@@ -1,0 +1,154 @@
+---
+title: "What Is Artificial Intelligence?"
+moduleNumber: 1
+phase: "Phase 1: Foundations"
+durationMinutes: 20
+description: "Start from zero: understand what AI actually is, how AI differs from Machine Learning, Deep Learning, and Generative AI, and how machines learn from data instead of hand-written rules."
+keyOutcomes:
+  - "Distinguish AI, Machine Learning, Deep Learning, and Generative AI"
+  - "Understand why rule-based programming fails on messy real-world tasks"
+  - "Compare Supervised, Unsupervised, and Reinforcement Learning"
+  - "Build and run your first data-driven classifier in Python"
+tags: ["ai-basics", "machine-learning", "supervised-learning", "first-principles"]
+hasPythonLab: true
+publishedAt: "2026-01-05"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Starting From Zero: What Does "AI" Actually Mean?
+
+At its core, **Artificial Intelligence (AI)** is any computer system engineered to perform tasks that normally require human intelligence—such as recognizing speech, translating languages, spotting fraud, steering a car, or writing an essay.
+
+Notice what AI is *not*: it is not magic, consciousness, or a human brain inside a server. Modern AI is **math and statistics running at massive scale** to discover patterns in data and make useful predictions.
+
+### The Four Nested Circles of AI
+
+People often use "AI", "Machine Learning", "Deep Learning", and "Generative AI" as synonyms, but they form a precise hierarchy from broadest to most specific:
+
+1. **Artificial Intelligence (AI):** The broadest umbrella—any technique that enables computers to mimic intelligent behavior (even a simple chess program written with `if/else` rules in 1960 counts as AI).
+2. **Machine Learning (ML):** A subset of AI where instead of programming explicit rules, you give the computer **examples (data)** and an algorithm that **discovers the rules on its own**.
+3. **Deep Learning (DL):** A specialized branch of ML that uses **multi-layered artificial neural networks** loosely inspired by connected neurons, enabling computers to understand raw images, audio, and language.
+4. **Generative AI (GenAI):** Deep learning models (such as Large Language Models and diffusion image models) trained not just to classify existing data, but to **create brand-new text, code, images, or audio**.
+
+<KeyTakeaway title="The One-Sentence Summary">
+  <strong>AI</strong> is the goal (intelligent machines). <strong>Machine Learning</strong> is the primary method (learning patterns from data). <strong>Deep Learning</strong> uses stacked neural layers. <strong>Generative AI</strong> creates new content.
+</KeyTakeaway>
+
+---
+
+## 2. Rule-Based Programming vs. Machine Learning
+
+Why didn't engineers just keep writing `if/else` rules?
+
+Imagine trying to write a program that detects whether a photo shows a **golden retriever** or a **muffin**:
+
+- **Traditional Software (`Code + Rules -> Output`):** You might write: *"If pixels are round and golden-brown and have dark circles..."*—and immediately fail because lighting changes, dogs tilt their heads, and blueberry muffins also have dark circles! There are millions of edge cases you can never enumerate by hand.
+- **Machine Learning (`Data + Answers -> Learned Rules`):** You feed the computer 50,000 labeled photos of dogs and muffins. The learning algorithm automatically adjusts millions of internal numbers until it finds combinations of edges, textures, and shapes that reliably separate dogs from muffins.
+
+| Dimension | Traditional Software | Machine Learning |
+| :--- | :--- | :--- |
+| **How logic is created** | Written explicitly by humans | Learned automatically from examples |
+| **Best suited for** | Tax calculation, accounting, exact workflows | Vision, speech, language, fraud, recommendations |
+| **Behavior on new edge cases** | Fails unless a programmer adds a rule | Generalizes probabilistically to unseen inputs |
+| **Output type** | Deterministic (`True` or `False`) | Probabilistic (`94% confident it's a dog`) |
+
+---
+
+## 3. The Three Core Paradigms of Machine Learning
+
+Almost every ML system ever built falls into one of three learning styles:
+
+### A. Supervised Learning (Learning With an Answer Key)
+You give the model pairs of **(Input, Correct Answer)**. It makes a guess, checks how wrong it was, and adjusts itself.
+- **Classification (Predicting a category):** Is this email *Spam* or *Not Spam*? Is this tumor *Benign* or *Malignant*?
+- **Regression (Predicting a number):** What will this house sell for (`$420,000`)? How many units will we sell next Tuesday?
+
+### B. Unsupervised Learning (Finding Hidden Structure)
+You give the model **raw inputs with no labels** and ask it to organize or compress the data.
+- **Clustering:** Group 1 million shoppers into natural behavioral segments without defining the segments beforehand.
+- **Anomaly Detection:** Flag an unusual credit-card swipe that looks completely different from normal spending patterns.
+- **Dimensionality Reduction:** Compress 1,000 noisy columns down into the 3 most informative patterns.
+
+### C. Reinforcement Learning (Learning by Trial, Error & Reward)
+An **Agent** takes actions inside an **Environment** and receives positive or negative **Rewards**—just like training a puppy or learning to play video games.
+- **Examples:** AlphaGo mastering Go, robotics grasping objects, and **RLHF** (the final stage that teaches ChatGPT-style assistants to be helpful and safe).
+
+---
+
+## 4. The Universal Learning Loop
+
+No matter how simple or gigantic an AI system is—from a 2-number linear model to a 500-billion-parameter language model—training follows the exact same 4-step heartbeat:
+
+1. **Predict:** Pass an input $x$ through the model (with current parameters $\theta$) to produce a prediction $\hat{y}$.
+2. **Measure Error (Loss):** Compare $\hat{y}$ against the true answer $y$ using a **loss function**.
+3. **Compute Direction:** Calculate which direction each parameter should nudge to make the loss smaller.
+4. **Update:** Slightly adjust the parameters, then repeat millions of times until error plateaus.
+
+---
+
+## 5. Hands-On Lab: Rule-Based vs. Learned Classifier in Python
+
+In this live Python sandbox, compare a rigid hand-written spam rule against a simple **learned threshold model** that finds the best decision boundary directly from labeled training data. Click **Run Python** and try adding new test messages!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-01-first-ai"
+  title="Lab 01: Your First Data-Driven Classifier"
+  description="Learns an optimal spam-word threshold from labeled emails, then tests unseen emails."
+  initialCode={`# Labeled training dataset: (urgent_keyword_count, is_spam: 1=Spam, 0=Safe)
+training_emails = [
+    (0, 0), (1, 0), (0, 0), (2, 0), (1, 0),   # Safe emails (few urgent words)
+    (4, 1), (6, 1), (5, 1), (8, 1), (3, 1),   # Spam emails (many urgent words)
+]
+
+# Step 1: Learn the best threshold directly from training examples
+best_threshold = None
+lowest_errors = len(training_emails) + 1
+
+for candidate_threshold in range(0, 10):
+    errors = 0
+    for count, actual_label in training_emails:
+        prediction = 1 if count >= candidate_threshold else 0
+        if prediction != actual_label:
+            errors += 1
+    if errors < lowest_errors:
+        lowest_errors = errors
+        best_threshold = candidate_threshold
+
+print(f"Learned decision rule: Spam if urgent_words >= {best_threshold}")
+print(f"Training accuracy: {(1 - lowest_errors / len(training_emails)) * 100:.1f}%")
+
+# Step 2: Generalize to unseen emails!
+unseen_emails = [
+    ("Team lunch at 1pm", 0),
+    ("URGENT ACT NOW FREE PRIZE WINNER", 5),
+    ("Quick project update", 1),
+    ("Claim your urgent wire refund now", 4),
+]
+
+print("\\nPredictions on unseen emails:")
+for subject, urgent_count in unseen_emails:
+    pred = "SPAM" if urgent_count >= best_threshold else "SAFE"
+    print(f"  [{pred}] (urgent_words={urgent_count}) -> {subject}")`}
+/>
+
+---
+
+## 6. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-01-quiz"
+  question="A hospital wants to predict whether a patient has a high risk of readmission using 10 years of past patient records labeled 'Readmitted' or 'Not Readmitted'. Which AI paradigm is this?"
+  options={[
+    "Unsupervised Clustering",
+    "Supervised Classification",
+    "Reinforcement Learning",
+    "Rule-Based Symbolic AI"
+  ]}
+  correctIndex={1}
+  explanation="Because the historical dataset includes explicit outcome labels ('Readmitted' vs. 'Not Readmitted') and predicts a discrete category, this is Supervised Classification."
+/>

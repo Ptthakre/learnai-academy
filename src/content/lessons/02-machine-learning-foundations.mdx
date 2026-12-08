@@ -1,0 +1,164 @@
+---
+title: "Machine Learning & Gradient Descent"
+moduleNumber: 2
+phase: "Phase 1: Foundations"
+durationMinutes: 25
+description: "Learn the engine inside every ML model: features, weights, loss functions, overfitting vs. generalization, and how Gradient Descent teaches machines step by step."
+keyOutcomes:
+  - "Understand weights, bias, and linear / logistic models"
+  - "Measure model error using MSE and Cross-Entropy loss"
+  - "Master Gradient Descent and the Learning Rate hyperparameter"
+  - "Diagnose Overfitting vs. Underfitting with train/test splits"
+tags: ["gradient-descent", "linear-regression", "loss-functions", "overfitting"]
+hasPythonLab: true
+publishedAt: "2026-01-08"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. How a Model Actually Makes a Prediction
+
+Suppose you want to predict a house's price from its size in square feet ($x$). The simplest machine learning model draws a straight line through historical sales data:
+
+$$\hat{y} = w \cdot x + b$$
+
+Here:
+- $x$ is the **Input Feature** (e.g., `1,500 sq ft`).
+- $w$ is the **Weight** (how much each extra square foot adds to the price).
+- $b$ is the **Bias** (the baseline starting price when $x = 0$).
+- $\hat{y}$ is the **Model's Prediction**.
+
+With multiple features—say square footage ($x_1$), bedrooms ($x_2$), and distance to transit ($x_3$)—the model simply takes a weighted sum:
+
+$$\hat{y} = w_1 x_1 + w_2 x_2 + w_3 x_3 + b = \mathbf{w} \cdot \mathbf{x} + b$$
+
+At the start of training, $w$ and $b$ are completely random numbers, so the model's predictions are terrible. **Training** means finding the exact values of $w$ and $b$ that produce the smallest error across the dataset.
+
+---
+
+## 2. Loss Functions: Scoring "How Wrong" the Model Is
+
+Before a model can improve, it needs a single number summarizing how badly it missed the true answers. That score is the **Loss Function**.
+
+### Mean Squared Error (MSE) — For Predicting Numbers
+For $N$ training examples, take the average of the squared difference between true value $y_i$ and predicted value $\hat{y}_i$:
+
+$$\mathcal{L}_{\text{MSE}} = \frac{1}{N} \sum_{i=1}^{N} (y_i - \hat{y}_i)^2$$
+
+Why square the error? Two reasons:
+1. Positive and negative errors don't cancel each other out.
+2. Big mistakes are penalized much more heavily than tiny ones (an error of 10 hurts 100&times; more than an error of 1).
+
+### Cross-Entropy Loss — For Predicting Probabilities / Categories
+When predicting categories (like *Cat vs. Dog* or *Next Word in a Sentence*), models output probabilities using the **Sigmoid** (for 2 classes) or **Softmax** (for many classes) function, and measure error with **Log Loss / Cross-Entropy**:
+
+$$\mathcal{L}_{\text{CE}} = -\sum_{c} y_c \log(\hat{p}_c)$$
+
+If the true answer is `Cat` ($y_{\text{cat}} = 1$) and the model predicts $\hat{p}_{\text{cat}} = 0.99$, $-\log(0.99) \approx 0.01$ (tiny loss). If the model arrogantly predicts $\hat{p}_{\text{cat}} = 0.01$, $-\log(0.01) \approx 4.61$ (huge penalty!).
+
+---
+
+## 3. Gradient Descent: Walking Downhill Blindfolded
+
+How do we find the weights $w$ and $b$ that minimize the loss?
+
+Imagine standing on a foggy mountain valley where **elevation = loss** and your **east-west position = weight $w$**. You want to reach the lowest valley floor, but you can only feel the slope directly under your boots.
+
+1. Measure the **slope (derivative / gradient)** $\frac{\partial \mathcal{L}}{\partial w}$ at your current position.
+2. If the slope goes upward to the right ($\text{gradient} > 0$), step **left**. If it slopes downward to the right ($\text{gradient} < 0$), step **right**.
+3. Repeat until the ground flattens out ($\text{gradient} \approx 0$).
+
+Mathematically, one step of **Gradient Descent** is simply:
+
+$$w_{\text{new}} = w_{\text{old}} - \eta \frac{\partial \mathcal{L}}{\partial w}$$
+
+That tiny symbol $\eta$ (eta) is the **Learning Rate**—one of the most important settings in all of AI:
+- **Too small ($\eta = 10^{-7}$):** Training crawls at a snail's pace and gets stuck.
+- **Too large ($\eta = 10.0$):** You overshoot the valley floor, bounce wildly from cliff to cliff, and the loss explodes to `NaN`!
+- **Just right:** Loss drops smoothly and converges to the minimum.
+
+> **From Batch to Adam:** Computing the gradient over 10 million examples per step is slow, so modern AI uses **Mini-Batch Stochastic Gradient Descent (SGD)**—sampling 32 to 4,096 examples at a time—and adaptive optimizers like **AdamW**, which automatically tune individual step sizes per parameter using momentum.
+
+---
+
+## 4. The Golden Trap: Overfitting vs. Generalization
+
+A model's job is **not** to memorize the training data—it is to **generalize** to brand-new data it has never seen before.
+
+- **Underfitting (High Bias):** The model is too simple (e.g., fitting a straight line to a U-shaped curve). Both training error and test error are high.
+- **Overfitting (High Variance):** The model is too complex and memorizes random noise in the training set. Training error drops near `0%`, **but real-world test error spikes!**
+- **The Solution — Train / Validation / Test Split:**
+  - **Training Set (~80%):** Used to update weights via gradient descent.
+  - **Validation Set (~10%):** Used during development to tune hyperparameters (learning rate, model size) and detect overfitting early.
+  - **Test Set (~10%):** Locked in a vault until the very end to give an honest final exam score.
+
+<KeyTakeaway title="Always Watch Validation Loss, Not Training Loss">
+  If your training loss keeps dropping while your validation loss starts climbing upward, your model has crossed the line from <strong>learning general patterns</strong> into <strong>memorizing noise (overfitting)</strong>.
+</KeyTakeaway>
+
+---
+
+## 5. Hands-On Lab: Train Linear Regression From Scratch in NumPy
+
+Watch Gradient Descent discover the hidden relationship $y = 3.5x + 12$ from noisy data—starting from completely random weights! Try changing `learning_rate` to `0.5` (too large!) or `0.001` (too small) to see the impact yourself.
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-02-gradient-descent"
+  title="Lab 02: Gradient Descent From Scratch (NumPy)"
+  description="Trains a linear model y = w*x + b over 200 epochs and tracks Mean Squared Error."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+# 1. Generate synthetic house size (1000s sq ft) and price ($100k)
+np.random.seed(7)
+X = np.linspace(0.5, 4.0, 40)
+true_w, true_b = 3.5, 1.2
+y = true_w * X + true_b + np.random.normal(0, 0.35, size=len(X))
+
+# 2. Initialize random weight & bias
+w = 0.0
+b = 0.0
+learning_rate = 0.05
+epochs = 200
+n = len(X)
+
+# 3. Gradient Descent Training Loop
+for epoch in range(1, epochs + 1):
+    y_pred = w * X + b
+    loss = np.mean((y - y_pred) ** 2)
+
+    # Analytical derivatives of MSE with respect to w and b
+    dw = (-2 / n) * np.sum(X * (y - y_pred))
+    db = (-2 / n) * np.sum(y - y_pred)
+
+    # Update parameters downhill
+    w -= learning_rate * dw
+    b -= learning_rate * db
+
+    if epoch in (1, 10, 50, 100, 200):
+        print(f"Epoch {epoch:>3} | Loss={loss:.4f} | w={w:.3f}, b={b:.3f}")
+
+print(f"\\nTarget parameters : w={true_w:.3f}, b={true_b:.3f}")
+print(f"Learned parameters: w={w:.3f}, b={b:.3f}")`}
+/>
+
+---
+
+## 6. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-02-quiz"
+  question="During training, your model reaches 99.8% accuracy on the training dataset, but only 61% accuracy on the unseen validation dataset. What is happening, and what should you try?"
+  options={[
+    "Underfitting — make the model much bigger and train for 10x more epochs",
+    "Overfitting — the model memorized training noise; add more diverse data, apply regularization/dropout, or simplify the model",
+    "Learning rate is too small — increase learning rate to 5.0",
+    "The test set was accidentally included in training"
+  ]}
+  correctIndex={1}
+  explanation="A massive gap between training accuracy (99.8%) and validation accuracy (61%) is the classic signature of overfitting. Adding more data, regularization, or early stopping improves generalization."
+/>

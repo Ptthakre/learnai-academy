@@ -1,0 +1,31 @@
+---
+const year = new Date().getFullYear();
+---
+
+<footer class="border-t border-[#e8eaed] bg-[#f8f9fa] mt-20">
+  <div class="mx-auto flex max-w-6xl flex-col gap-5 px-4 py-10 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+    <div class="flex flex-col gap-1.5">
+      <div class="flex items-center gap-2 text-sm font-semibold text-[#202124]">
+        <span class="inline-flex items-center gap-1" aria-hidden="true">
+          <span class="h-2 w-2 rounded-full bg-[#4285f4]"></span>
+          <span class="h-2 w-2 rounded-full bg-[#ea4335]"></span>
+          <span class="h-2 w-2 rounded-full bg-[#fbbc04]"></span>
+          <span class="h-2 w-2 rounded-full bg-[#34a853]"></span>
+        </span>
+        <span>LearnAI Academy</span>
+      </div>
+      <p class="text-xs text-[#5f6368] max-w-md">
+        A complete A–Z Artificial Intelligence curriculum—from &ldquo;What is AI?&rdquo; and neural networks to Transformers, RAG, Fine-Tuning, and Production Systems.
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-5 text-xs font-medium text-[#5f6368]">
+      <a href="/curriculum" class="hover:text-[#1a73e8] transition-colors">Curriculum</a>
+      <a href="/lessons/01-what-is-ai" class="hover:text-[#1a73e8] transition-colors">Foundations</a>
+      <a href="/lessons/05-transformers-and-llms" class="hover:text-[#1a73e8] transition-colors">Transformers</a>
+      <a href="/lessons/09-rag-and-fine-tuning" class="hover:text-[#1a73e8] transition-colors">RAG &amp; LoRA</a>
+      <a href="/lessons/10-evaluation-safety-and-production" class="hover:text-[#1a73e8] transition-colors">Production</a>
+      <span class="text-[#80868b]">&copy; {year} LearnAI</span>
+    </div>
+  </div>
+</footer>

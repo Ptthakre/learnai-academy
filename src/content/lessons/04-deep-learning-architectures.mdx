@@ -1,0 +1,143 @@
+---
+title: "Deep Learning Architectures: CNNs, RNNs & Sequences"
+moduleNumber: 4
+phase: "Phase 2: Deep Learning & Transformers"
+durationMinutes: 25
+description: "Understand why specialized neural architectures emerged for vision and language—from Convolutional Neural Networks (CNNs) to Recurrent Neural Networks (RNNs/LSTMs) and why Transformers replaced them."
+keyOutcomes:
+  - "See why plain MLPs fail on high-resolution images and variable-length text"
+  - "Understand Convolutional kernels, feature maps, and pooling in CNNs"
+  - "Understand Recurrent hidden states, LSTMs, and sequential bottlenecks"
+  - "Run a real 2D convolution edge detector in NumPy"
+tags: ["cnn", "rnn", "lstm", "computer-vision", "sequence-models"]
+hasPythonLab: true
+publishedAt: "2026-01-16"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Why Plain Neural Networks (MLPs) Aren't Enough
+
+The Multi-Layer Perceptron (MLP) you built in Module 03 connects every input to every neuron. That works nicely for 10 tabular columns—but completely breaks down on **images** and **language**:
+
+- **The Image Problem:** A modest $1000 \times 1000$ RGB photo has **3 million input numbers**. Just *one* hidden layer of 1,000 neurons would need **3 billion weights**! Worse, if a cat moves 5 pixels to the right, an MLP treats those shifted pixels as a totally unfamiliar input.
+- **The Language Problem:** Sentences have variable lengths (`"Yes"` vs. a 2,000-word article), and word order changes everything (*"Dog bites man"* vs. *"Man bites dog"*).
+
+To solve these two domains, Deep Learning invented **Convolutional Neural Networks (CNNs)** for spatial grids (images/audio) and **Recurrent Neural Networks (RNNs)** for sequential order (text/time series).
+
+---
+
+## 2. Convolutional Neural Networks (CNNs): Seeing Space
+
+A **CNN** solves the image problem with two clever ideas inspired by the animal visual cortex:
+
+1. **Local Sliding Filters (Kernels):** Instead of connecting every pixel globally, slide a tiny $3 \times 3$ grid of weights (a **kernel**) across the entire image. Each position multiplies the $3 \times 3$ image patch by the kernel and sums the numbers.
+2. **Weight Sharing:** The **exact same $3 \times 3$ filter** scans the top-left corner and the bottom-right corner. That slashes parameters from billions down to thousands, and means an edge or eye detector works anywhere in the image (**translation invariance**).
+
+### How CNN Layers Build Hierarchy
+When you stack multiple convolutional layers (with ReLU and **Pooling** layers that shrink spatial resolution):
+- **Early layers** detect simple edges, corners, and color gradients.
+- **Middle layers** combine edges into textures, wheels, eyes, and fur.
+- **Deep layers** recognize full objects (cars, dogs, tumors, street signs).
+
+Even today, CNN principles power medical imaging, self-driving perception, and the patch encoders inside modern **Vision Transformers (ViT)** and **Diffusion image generators**!
+
+---
+
+## 3. Recurrent Neural Networks (RNNs) & LSTMs: Reading in Order
+
+Before 2017, language models read text **one word at a time from left to right** using a **Recurrent Neural Network (RNN)**.
+
+At step $t$, an RNN takes the current word $x_t$ and its **previous memory vector** $h_{t-1}$ to compute a new memory state $h_t$:
+
+$$h_t = \tanh(W_h h_{t-1} + W_x x_t + b)$$
+
+Notice the loop: $h_t$ carries a running summary of everything read so far.
+
+### Why RNNs and LSTMs Hit a Wall
+Later improvements—**LSTMs (Long Short-Term Memory)** and **GRUs**—added clever "forget gates" and "input gates" to protect important memories over longer spans. Still, two fundamental walls remained:
+
+1. **Information Bottleneck:** Squeezing an entire 500-word paragraph into a single fixed-size vector $h_t$ caused early details to fade before the end of the sentence.
+2. **Sequential Training Bottleneck:** Because computing step 100 requires waiting for step 99, **GPUs could not process words in parallel!** Training on the entire internet was painfully slow.
+
+<KeyTakeaway title="The Bottleneck That Sparked the Transformer Revolution">
+  RNNs forced computers to read <strong>one token at a time</strong>. In 2017, the paper <em>"Attention Is All You Need"</em> removed recurrence completely—allowing models to process every word in parallel and connect distant words directly.
+</KeyTakeaway>
+
+---
+
+## 4. Architecture Comparison at a Glance
+
+| Architecture | Built For | Core Mechanism | Biggest Strength | Key Limitation |
+| :--- | :--- | :--- | :--- | :--- |
+| **MLP** | Tabular data | Dense all-to-all matrix layers | Simple, general-purpose | Explodes on images; ignores order |
+| **CNN** | Images, spatial grids | Sliding shared $3 \times 3$ kernels | Spatial hierarchy, fast | Struggles with long-range global links |
+| **RNN / LSTM** | Short sequences | Step-by-step hidden state loop | Low memory per step | Cannot parallelize training; forgets long context |
+| **Transformer** | Text, multimodal, everything | Parallel Self-Attention | Parallelizable + unlimited direct links | Quadratic $O(N^2)$ attention cost |
+
+---
+
+## 5. Hands-On Lab: See a CNN Edge-Detection Filter in Action
+
+Below is a tiny $6 \times 6$ grayscale image containing a bright vertical bar on the left and dark background on the right. Run a real **2D Convolution** with a vertical edge-detection kernel in NumPy to see how a CNN lights up on edges!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-04-cnn-conv"
+  title="Lab 04: 2D Image Convolution (CNN Kernel)"
+  description="Slides a 3x3 vertical edge-detection kernel across a 6x6 pixel grid."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+# 6x6 grayscale image: bright pixels (10) on the left, dark (0) on the right
+image = np.array([
+    [10, 10, 10,  0,  0,  0],
+    [10, 10, 10,  0,  0,  0],
+    [10, 10, 10,  0,  0,  0],
+    [10, 10, 10,  0,  0,  0],
+    [10, 10, 10,  0,  0,  0],
+    [10, 10, 10,  0,  0,  0],
+], dtype=float)
+
+# Classic 3x3 vertical edge detector kernel (Sobel-like)
+kernel = np.array([
+    [ 1,  0, -1],
+    [ 2,  0, -2],
+    [ 1,  0, -1],
+], dtype=float)
+
+out_h = image.shape[0] - kernel.shape[0] + 1
+out_w = image.shape[1] - kernel.shape[1] + 1
+feature_map = np.zeros((out_h, out_w))
+
+# Slide the 3x3 kernel over every valid patch
+for r in range(out_h):
+    for c in range(out_w):
+        patch = image[r:r+3, c:c+3]
+        feature_map[r, c] = np.sum(patch * kernel)
+
+print("Input 6x6 Image:")
+print(image.astype(int))
+print("\\n4x4 Output Feature Map (high values = detected vertical edge!):")
+print(feature_map.astype(int))`}
+/>
+
+---
+
+## 6. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-04-quiz"
+  question="What was the single biggest engineering limitation of RNNs/LSTMs that the Transformer architecture solved in 2017?"
+  options={[
+    "RNNs could not use ReLU activation functions",
+    "RNNs had to process tokens sequentially one by one, preventing parallel GPU training and causing long-range memory decay",
+    "RNNs could only process images, not text",
+    "RNNs required labeled data while Transformers do not"
+  ]}
+  correctIndex={1}
+  explanation="Because each RNN step h_t depends on h_{t-1}, GPUs cannot process a whole sentence in parallel. Transformers replaced recurrence with Self-Attention so all tokens are processed in parallel with direct connections."
+/>
