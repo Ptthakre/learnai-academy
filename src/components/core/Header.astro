@@ -1,4 +1,6 @@
 ---
+import AuthStatusTracker from './AuthStatusTracker';
+
 interface Props {
   currentPath?: string;
 }
@@ -6,18 +8,18 @@ interface Props {
 const { currentPath = '/' } = Astro.props;
 
 const navLinks = [
-  { href: '/', label: 'Home' },
-  { href: '/curriculum', label: 'Curriculum' },
-  { href: '/lessons/01-what-is-ai', label: 'Lessons' },
+  { href: '/', label: 'Home', hideMobile: true },
+  { href: '/curriculum', label: 'Curriculum', hideMobile: false },
+  { href: '/lessons/01-what-is-ai', label: 'Lessons', hideMobile: false },
 ];
 ---
 
 <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-[#e8eaed]">
   <div class="h-[3px] w-full google-accent-bar"></div>
-  <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-    <a href="/" class="flex items-center gap-2.5 group shrink-0">
-      <div class="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e8eaed] bg-[#f8f9fa] group-hover:shadow-google-sm transition-shadow">
-        <svg class="h-5 w-5" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+  <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6">
+    <a href="/" class="flex items-center gap-2 sm:gap-2.5 group shrink-0">
+      <div class="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[#e8eaed] bg-[#f8f9fa] group-hover:shadow-google-sm transition-shadow">
+        <svg class="h-4 w-4 sm:h-5 sm:w-5" viewBox="0 0 64 64" fill="none" aria-hidden="true">
           <circle cx="22" cy="22" r="7" fill="#4285F4" />
           <circle cx="42" cy="22" r="7" fill="#EA4335" />
           <circle cx="22" cy="42" r="7" fill="#FBBC04" />
@@ -25,7 +27,7 @@ const navLinks = [
         </svg>
       </div>
       <div class="flex items-baseline gap-1.5">
-        <span class="text-lg font-semibold tracking-tight text-[#202124]">
+        <span class="text-base sm:text-lg font-semibold tracking-tight text-[#202124]">
           Learn<span class="text-[#1a73e8]">AI</span>
         </span>
         <span class="hidden md:inline text-xs font-medium text-[#5f6368]">
@@ -44,7 +46,7 @@ const navLinks = [
           return (
             <a
               href={link.href}
-              class={`rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-medium transition-colors ${
+              class={`${link.hideMobile ? 'hidden sm:inline-flex' : 'inline-flex'} rounded-full px-2.5 py-1.5 sm:px-3 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                 isActive
                   ? 'bg-[#e8f0fe] text-[#1967d2]'
                   : 'text-[#5f6368] hover:bg-[#f1f3f4] hover:text-[#202124]'
@@ -55,12 +57,9 @@ const navLinks = [
           );
         })
       }
-      <a
-        href="/lessons/01-what-is-ai"
-        class="hidden sm:inline-flex items-center rounded-full bg-[#1a73e8] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[#1557b0] shadow-google-sm transition-all ml-1"
-      >
-        Start Learning
-      </a>
+      <div class="ml-0.5 sm:ml-1">
+        <AuthStatusTracker client:load totalModules={17} />
+      </div>
     </nav>
   </div>
 </header>

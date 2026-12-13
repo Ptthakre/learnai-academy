@@ -5,6 +5,7 @@ node_modules/
 dist/
 .astro/
 .cloudflare/
+.worker-dist/
 
 # Logs
 npm-debug.log*
@@ -15,6 +16,7 @@ pnpm-debug.log*
 # Environment & Secrets
 .env
 .env.*
+.dev.vars
 !.env.example
 
 # OS & Editor files
@@ -22,3 +24,7 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+
+# Cloudflare / Wrangler state
+.wrangler/
+.cloudflare/state/

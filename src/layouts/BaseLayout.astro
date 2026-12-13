@@ -31,6 +31,7 @@ const currentPath = Astro.url.pathname;
       rel="stylesheet"
     />
     <title>{title} | LearnAI</title>
+    <slot name="head" />
   </head>
   <body class="min-h-screen flex flex-col bg-white text-[#202124]">
     <Header currentPath={currentPath} />

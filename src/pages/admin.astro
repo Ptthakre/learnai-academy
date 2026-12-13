@@ -1,0 +1,13 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import AdminDashboard from '../components/core/AdminDashboard';
+---
+
+<BaseLayout title="Owner Analytics" description="Private owner dashboard for LearnAI Academy.">
+  <Fragment slot="head">
+    <meta name="robots" content="noindex, nofollow" />
+  </Fragment>
+  <section class="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+    <AdminDashboard client:load />
+  </section>
+</BaseLayout>

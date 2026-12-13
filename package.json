@@ -1,14 +1,16 @@
 {
-  "name": "dual-track-ai-platform",
+  "name": "learnai-academy",
   "type": "module",
-  "version": "1.0.0",
-  "description": "Zero-cost, ultra-fast dual-track AI learning platform powered by Astro, React islands, Tailwind CSS, and Pyodide WebAssembly.",
+  "version": "2.0.0",
+  "description": "Complete Stage 0-5 Artificial Intelligence learning platform with interactive Python labs, learner progress sync, and owner analytics on Cloudflare Workers & D1.",
   "scripts": {
     "dev": "astro dev",
+    "dev:cf": "node scripts/dev-cf.mjs",
     "start": "astro dev",
-    "build": "astro check && astro build",
+    "build": "astro check && astro build && tsc -p tsconfig.worker.json && node scripts/build-cf-output.mjs",
     "preview": "astro preview",
-    "astro": "astro"
+    "astro": "astro",
+    "deploy": "npm run build && cf deploy --prebuilt"
   },
   "dependencies": {
     "@astrojs/mdx": "^3.1.8",
@@ -27,6 +29,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.4",
     "@tailwindcss/typography": "^0.5.15",
+    "cf": "^1.1.0",
     "tailwindcss": "^3.4.15",
     "typescript": "^5.6.3"
   },
