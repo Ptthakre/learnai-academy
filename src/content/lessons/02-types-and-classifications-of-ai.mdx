@@ -1,0 +1,96 @@
+---
+title: "Types & Classifications of AI"
+moduleNumber: 2
+phase: "Stage 0: Conceptual Foundations & Taxonomy of AI"
+durationMinutes: 20
+description: "Master the four industry taxonomies of Artificial Intelligence: by Capability (ANI, AGI, ASI), by Arend Hintze's 4 Functionality Types, by all 7 Learning Paradigms, and by Discriminative vs. Generative Modality."
+keyOutcomes:
+  - "Distinguish Artificial Narrow (ANI), General (AGI), and Superintelligence (ASI)"
+  - "Classify systems across Arend Hintze's 4 Functionality Types"
+  - "Compare Supervised, Unsupervised, Self-Supervised, Semi-Supervised, RL, Federated & Transfer Learning"
+  - "Contrast Discriminative vs. Generative AI mathematically and conceptually"
+tags: ["ani", "agi", "asi", "arend-hintze", "self-supervised", "federated-learning", "discriminative-vs-generative"]
+hasPythonLab: false
+publishedAt: "2026-01-06"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+
+## 1. Classification by Capability (Strength)
+
+When researchers talk about how broad or powerful an AI system is, they divide AI into three capability tiers:
+
+1. **Artificial Narrow Intelligence (ANI / Weak AI):**
+   Systems engineered to excel at a **specific, bounded set of tasks**. **Every AI system deployed today is ANI**—including chess engines, spam filters, medical X-ray classifiers, autonomous lane keepers, and even frontier LLMs (which excel at token prediction and tool use, yet still lack unified physical/cross-domain autonomy).
+2. **Artificial General Intelligence (AGI / Strong AI):**
+   *Hypothetical* systems possessing human-level cognitive flexibility across virtually any intellectual domain—able to transfer skills seamlessly, learn continuously without catastrophic forgetting, and reason across unfamiliar physical and abstract environments.
+3. **Artificial Superintelligence (ASI):**
+   *Hypothetical* intellect vastly surpassing the finest human minds across every scientific, creative, strategic, and social domain.
+
+---
+
+## 2. Classification by Functionality (Arend Hintze’s 4 Types)
+
+Michigan State researcher **Arend Hintze** proposed a widely used 4-stage functional taxonomy based on memory and social awareness:
+
+| Type | Memory &amp; World Model | Real-World Example / Status |
+| :--- | :--- | :--- |
+| **1. Reactive Machines** | **No memory** of past events; reacts strictly to the current board/input state. | IBM **Deep Blue** (1997 chess engine), basic rule-based thermostats. |
+| **2. Limited Memory** | Uses **past training data and short-term observations** to inform current decisions. | Self-driving cars tracking nearby vehicle speeds, CNNs, and modern LLMs with context windows. |
+| **3. Theory of Mind** | Understands that other agents hold **distinct beliefs, intentions, desires, and emotions**. | **Active research frontier** (multi-agent modeling, human-robot collaboration). |
+| **4. Self-Aware AI** | Possesses **subjective consciousness** and self-referential internal awareness. | **Purely hypothetical**—no scientific consensus or working implementation exists. |
+
+---
+
+## 3. Classification by Learning Paradigm (All 7 Paradigms)
+
+Modern AI trains models using **seven** distinct data setups—knowing which one to pick saves huge labeling budgets:
+
+### 1. Supervised Learning
+Learns from explicit `(Input, Label)` pairs curated by humans (e.g., classifying spam, predicting house prices).
+### 2. Unsupervised Learning
+Discovers hidden clusters, anomalies, or compressed structures in **unlabeled** data ($k$-Means, PCA).
+### 3. Self-Supervised Learning (SSL)
+**The secret engine of modern LLMs and Vision Transformers!** Instead of paying humans to label billions of examples, the data *creates its own labels*: hide the next word in a sentence (GPT) or mask 15% of words (BERT) or hide image patches (MAE), and force the model to predict the missing pieces.
+### 4. Semi-Supervised Learning
+Combines a **small labeled dataset** (e.g., 500 expert-labeled scans) with a **massive unlabeled dataset** (500,000 raw scans) using pseudo-labeling or consistency regularization.
+### 5. Reinforcement Learning (RL)
+An agent explores an environment, takes actions, and optimizes long-term cumulative **Reward** through trial and error.
+### 6. Federated Learning
+Trains a shared model **without centralizing raw user data**: phones or hospitals train locally on private data and send only encrypted weight/gradient updates to a central aggregator (used in mobile keyboard next-word prediction and healthcare).
+### 7. Transfer Learning
+Pretrains a model on a massive general dataset (e.g., ImageNet or the web), then **transfers and adapts** those learned representations to a specialized downstream task with far less data and compute.
+
+---
+
+## 4. Classification by Modality & Output: Discriminative vs. Generative
+
+Almost every statistical and neural model belongs to one of two mathematical camps:
+
+- **Discriminative AI — Models $P(y \mid x)$:**
+  Learns the **decision boundary** separating classes directly from inputs. Given a photo $x$, it outputs whether $y$ is `Cat` or `Dog` (Logistic Regression, SVMs, Random Forests, ResNet classifiers).
+- **Generative AI — Models $P(x)$ or $P(x, y)$:**
+  Learns the **underlying probability distribution of the data itself**, enabling it to sample brand-new examples $x_{\text{new}}$ across text, images, audio, video, or code (LLMs, Diffusion Models, GANs, VAEs).
+
+<KeyTakeaway title="Quick Mental Distinction">
+  If your model draws a line between apples and oranges, it is <strong>Discriminative</strong>. If it can paint a brand-new photorealistic apple from scratch, it is <strong>Generative</strong>.
+</KeyTakeaway>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-02-types-quiz"
+  question="A hospital network wants to collaboratively train a diagnostic AI across 12 hospitals without ever moving sensitive patient X-rays off each hospital's local servers. Which learning paradigm solves this?"
+  options={[
+    "Reactive Machine AI",
+    "Federated Learning",
+    "Uninformed Search",
+    "Theory of Mind AI"
+  ]}
+  correctIndex={1}
+  explanation="Federated Learning trains models locally on decentralized devices or servers and shares only model weight/gradient updates, preserving raw data privacy."
+/>

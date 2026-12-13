@@ -1,0 +1,133 @@
+---
+title: "Reinforcement Learning: MDPs, Bellman, Q-Learning, PPO & SAC"
+moduleNumber: 14
+phase: "Stage 4: Modern Frontier AI (LLMs, Multimodal & RL)"
+durationMinutes: 35
+description: "Master decision-making AI from first principles: Markov Decision Processes (MDPs), Exploration vs. Exploitation, the Bellman Equation, Q-Learning & DQN, Policy Gradients (REINFORCE), Actor-Critic, PPO & Soft Actor-Critic (SAC)."
+keyOutcomes:
+  - "Formalize sequential decision problems as Markov Decision Processes (MDPs)"
+  - "Balance Exploration vs. Exploitation and understand the Bellman Optimality Equation"
+  - "Compare Value-Based RL (Q-Learning, DQN) vs. Policy Gradient (REINFORCE) & Actor-Critic"
+  - "Understand PPO (used in RLHF & robotics) and Soft Actor-Critic (SAC) & train a Q-Learning agent"
+tags: ["reinforcement-learning", "mdp", "bellman", "q-learning", "dqn", "ppo", "sac", "actor-critic"]
+hasPythonLab: true
+publishedAt: "2026-02-03"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. RL Fundamentals: Markov Decision Processes (MDPs)
+
+In Supervised Learning, a model gets instant labeled answers. In **Reinforcement Learning (RL)**, an **Agent** interacts with an uncertain **Environment** over time—and a choice made now might only pay off 50 steps later!
+
+Every RL problem is modeled as a **Markov Decision Process (MDP)** tuple $(S, A, P, R, \gamma)$:
+- **State ($s \in S$):** Current snapshot of the world (board layout, robot joint angles, prompt prefix). *Markov property:* the current state contains all info needed to predict the future.
+- **Action ($a \in A$):** Choice made by the agent (`move_left`, `emit_token`).
+- **Transition Dynamics ($P(s' \mid s, a)$):** How the environment moves to next state $s'$.
+- **Reward ($r = R(s, a)$):** Scalar feedback signal (`+10` for reaching goal, `-1` per wasted step).
+- **Discount Factor ($\gamma \in [0, 1)$):** Balances immediate rewards vs. long-term future rewards ($G_t = r_t + \gamma r_{t+1} + \gamma^2 r_{t+2} + \dots$).
+
+### Policies, Value Functions & Exploration vs. Exploitation
+- **Policy ($\pi(a \mid s)$):** The agent's strategy mapping states to action probabilities.
+- **State-Value $V^\pi(s)$ & Action-Value $Q^\pi(s, a)$:** Expected total discounted return starting from state $s$ (and taking action $a$) following policy $\pi$.
+- **Exploration vs. Exploitation:** Should the agent exploit the best path it already knows, or explore untried actions that *might* yield higher reward? Solved via **$\epsilon$-greedy** (random action with probability $\epsilon$), **UCB (Upper Confidence Bound)**, or **Entropy Bonuses**.
+
+---
+
+## 2. The Bellman Equation
+
+The cornerstone of RL decomposes long-term value recursively into **immediate reward + discounted value of the next state**:
+
+$$Q^*(s, a) = \mathbb{E}\left[ r + \gamma \max_{a'} Q^*(s', a') \mid s, a \right]$$
+
+That single recursive insight powers **Dynamic Programming**, **Temporal Difference (TD) Learning**, and **Q-Learning**!
+
+---
+
+## 3. Core RL Algorithms: Value, Policy & Actor-Critic
+
+| Family | Algorithms | How It Works | Best For |
+| :--- | :--- | :--- | :--- |
+| **Value-Based** | **Q-Learning**, **DQN** | Learns $Q(s, a)$ via Bellman updates ($Q \leftarrow Q + \alpha [r + \gamma \max_{a'} Q(s',a') - Q]$) and acts greedily. **DQN** approximates $Q$ with a deep neural net + **Experience Replay** + **Target Network**. | Discrete actions (Atari games, grid routing). |
+| **Policy Gradient** | **REINFORCE** | Directly optimizes parameterized policy $\pi_\theta(a \mid s)$ via gradient ascent $\nabla_\theta J = \mathbb{E}[\nabla_\theta \log \pi_\theta(a\mid s) \cdot G_t]$—increasing probability of high-return actions. | Continuous actions & stochastic policies, though high gradient variance. |
+| **Actor–Critic** | **A2C / A3C** | Combines an **Actor** (policy $\pi_\theta$) with a **Critic** (value baseline $V_\phi(s)$) to compute low-variance **Advantage** $A = Q - V$. | Faster, steadier convergence than raw REINFORCE. |
+| **Trust-Region / Off-Policy** | **PPO**, **SAC** | **PPO (Proximal Policy Optimization)** clips policy updates so one noisy batch never wrecks the policy (**standard in RLHF & robotics**). **SAC (Soft Actor-Critic)** maximizes **Reward + Policy Entropy**, encouraging robust exploration in continuous control! | Robotics, continuous control, LLM RLHF alignment. |
+
+<KeyTakeaway title="Why PPO Dominated RLHF & Robotics">
+  Standard policy gradients can collapse catastrophically if a single update step changes the policy too aggressively. <strong>PPO's clipped surrogate objective</strong> keeps every policy update safely inside a small trust region—making training stable at massive scale.
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: Train a Q-Learning Agent From Scratch in Python
+
+Watch a **Q-Learning Agent** explore a 1D/2D treasure corridor with a trap, update its Q-table via the Bellman equation, and discover the exact optimal policy!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-14-qlearning"
+  title="Lab 14: Tabular Q-Learning Agent (Python)"
+  description="Trains an epsilon-greedy agent using the Bellman Q-learning update rule."
+  initialCode={`import random
+
+random.seed(42)
+# 5-state corridor: [0:Trap(-10), 1, 2(Start), 3, 4:Treasure(+10)]
+n_states = 5
+actions = [-1, 1]  # 0: Left, 1: Right
+Q = [[0.0, 0.0] for _ in range(n_states)]
+
+alpha = 0.2    # Learning rate
+gamma = 0.9    # Discount factor
+epsilon = 0.25 # Exploration rate
+
+for episode in range(150):
+    state = 2  # Always start in the middle
+    for _ in range(20):
+        # Epsilon-greedy action selection
+        if random.random() < epsilon:
+            a_idx = random.randint(0, 1)
+        else:
+            a_idx = 0 if Q[state][0] >= Q[state][1] else 1
+
+        next_state = max(0, min(n_states - 1, state + actions[a_idx]))
+        if next_state == 4:
+            reward, done = 10.0, True
+        elif next_state == 0:
+            reward, done = -10.0, True
+        else:
+            reward, done = -0.5, False  # Small step penalty encourages speed
+
+        # Bellman Q-Learning Update
+        best_next = 0.0 if done else max(Q[next_state])
+        td_target = reward + gamma * best_next
+        Q[state][a_idx] += alpha * (td_target - Q[state][a_idx])
+
+        state = next_state
+        if done:
+            break
+
+print("Learned Q-Table [Left, Right] & Optimal Action:")
+for s in range(1, 4):
+    best = "RIGHT ->" if Q[s][1] > Q[s][0] else "<- LEFT"
+    print(f"  State {s}: Q=[{Q[s][0]:6.2f}, {Q[s][1]:6.2f}]  |  Best: {best}")`}
+/>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-14-rl-quiz"
+  question="In Actor–Critic RL algorithms (like A2C and PPO), what is the specific job of the Critic?"
+  options={[
+    "To tokenize user prompts into BPE chunks",
+    "To estimate the expected Value function V(s) as a baseline so the Actor updates actions with much lower variance",
+    "To replace the environment reward function completely",
+    "To run A* search on the Q-table"
+  ]}
+  correctIndex={1}
+  explanation="The Critic learns V(s) so the Actor can measure Advantage (how much better an action performed than average in state s), cutting gradient variance dramatically."
+/>

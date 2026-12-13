@@ -1,0 +1,144 @@
+---
+title: "Neural Network Mechanics, Autograd & Optimizers"
+moduleNumber: 8
+phase: "Stage 3: Deep Learning Fundamentals"
+durationMinutes: 30
+description: "Dive inside deep neural networks: MLPs, computational graphs & Autograd, activation & metric loss functions, AdamW & cosine schedules, initialization (Xavier/He), Normalization, and Dropout."
+keyOutcomes:
+  - "Trace forward propagation, computational graphs & Automatic Differentiation (Autograd)"
+  - "Compare Sigmoid, Tanh, ReLU, Leaky ReLU, GELU, Swish, Huber, Contrastive & Triplet losses"
+  - "Understand SGD, Momentum, RMSProp, Adam, AdamW & cosine warmup learning rate schedules"
+  - "Apply Dropout, weight decay, BatchNorm, LayerNorm, RMSNorm & Xavier/He initialization"
+tags: ["neural-networks", "autograd", "backpropagation", "adamw", "batchnorm", "dropout"]
+hasPythonLab: true
+publishedAt: "2026-01-15"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Core Architecture: Computational Graphs & Autograd
+
+An artificial neuron computes $a = \sigma(\mathbf{w}\cdot\mathbf{x} + b)$. Stacking layers forms a **Multi-Layer Perceptron (MLP)** where each hidden layer runs $H = \sigma(XW + \mathbf{b})$.
+
+Modern deep learning frameworks (PyTorch, JAX) track every mathematical operation during the **Forward Pass** inside a **Directed Acyclic Computational Graph**:
+- Each node stores its inputs and local derivative rule.
+- When you call `loss.backward()`, **Automatic Differentiation (Autograd)** walks that graph in reverse using the Chain Rule, accumulating exact gradients $\frac{\partial \mathcal{L}}{\partial W}$ on every tensor automatically!
+
+---
+
+## 2. Activation & Loss Functions
+
+Non-linear activations prevent multi-layer networks from collapsing into a single straight line:
+
+| Activation | Formula / Behavior | Key Role |
+| :--- | :--- | :--- |
+| **Sigmoid** | $\frac{1}{1+e^{-z}} \in (0, 1)$ | Binary output probabilities; suffers saturation in deep layers. |
+| **Tanh** | $\frac{e^z - e^{-z}}{e^z + e^{-z}} \in (-1, 1)$ | Zero-centered output; common inside RNN/LSTM gates. |
+| **ReLU** | $\max(0, z)$ | Sparse, fast, non-saturating for $z > 0$; can suffer "dying ReLU" for $z < 0$. |
+| **Leaky ReLU** | $\max(\alpha z, z)$ ($\alpha \approx 0.01$) | Keeps tiny gradient alive when $z < 0$, fixing dying ReLUs. |
+| **GELU / Swish (SiLU)** | Smooth gating $z \cdot \Phi(z)$ / $z \cdot \sigma(z)$ | Modern defaults in Transformers (GPT, Llama, Gemma, Gemini). |
+| **Softmax** | $\frac{e^{z_i}}{\sum_j e^{z_j}}$ | Normalizes multi-class logits into a probability distribution. |
+
+### Specialized Loss Functions Beyond MSE & Cross-Entropy
+- **Huber Loss:** Quadratic (like MSE) for small errors, linear (like MAE) for huge errors—combines smooth gradients with outlier robustness.
+- **Contrastive & Triplet Losses:** Used in **Representation & Metric Learning** (embeddings, face recognition, CLIP)—pull matching `(Anchor, Positive)` pairs closer in vector space while pushing `(Anchor, Negative)` pairs apart by at least a margin $\alpha$.
+
+---
+
+## 3. Backpropagation & Modern Optimizers
+
+- **Batch vs. Stochastic vs. Mini-Batch GD:** Full-batch averages gradients over the whole dataset (slow); pure SGD updates on 1 sample (noisy); **Mini-Batch** (32–4,096 examples) maximizes GPU parallelism with healthy gradient noise.
+- **Momentum:** Keeps an exponential moving average of past gradients to coast smoothly through flat plateaus and damp oscillations.
+- **RMSProp:** Scales each parameter's learning rate inversely by the root-mean-square of its recent gradient magnitudes.
+- **Adam & AdamW:** Combines **Momentum** (1st moment) + **RMSProp** (2nd moment). **AdamW** decouples **Weight Decay** ($L_2$ shrinkage) from the adaptive gradient step—making it the undisputed default optimizer for training Transformers!
+- **Learning Rate Schedulers:** Training almost always starts with a **Linear Warmup** (preventing early gradient explosions when weights are random) followed by **Cosine Annealing** (smoothly decaying LR down to near-zero for fine convergence).
+
+---
+
+## 4. Regularization, Normalization & Weight Initialization
+
+Deep networks easily suffer **vanishing/exploding gradients** unless stabilized properly:
+
+- **Xavier (Glorot) & He Initialization:** Scale initial random weights inversely with layer fan-in ($\text{Var}(W) = \frac{2}{n_{\text{in}}}$ for ReLU in **He init**; $\frac{2}{n_{\text{in}} + n_{\text{out}}}$ for Tanh/Sigmoid in **Xavier**), keeping signal variance steady at Layer 100 just like Layer 1!
+- **BatchNorm vs. LayerNorm vs. RMSNorm:**
+  - **Batch Normalization:** Normalizes across the *batch* dimension; great for CNNs, awkward for variable-length text.
+  - **LayerNorm & RMSNorm:** Normalize across *features per token independently*; **RMSNorm** skips mean subtraction for ~10–15% extra speed and is standard in Llama/Gemma.
+- **Dropout & Early Stopping:** Randomly zeroes out $p\%$ of activations during training to prevent co-adaptation; **Early Stopping** halts training the moment validation loss stops improving.
+
+<KeyTakeaway title="The Modern Training Recipe">
+  Almost every modern neural network pairs <strong>He/Xavier initialization</strong>, <strong>GELU/Swish activations</strong>, <strong>Residual Connections + RMSNorm/LayerNorm</strong>, and <strong>AdamW with Warmup + Cosine Decay</strong>.
+</KeyTakeaway>
+
+---
+
+## 5. Hands-On Lab: Solve XOR With a 2-Layer Neural Network in NumPy
+
+Run forward propagation and manual Chain-Rule backpropagation on a 2-layer MLP solving the non-linear XOR problem!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-08-xor-mlp"
+  title="Lab 08: 2-Layer Neural Network Solving XOR (Pure NumPy)"
+  description="Implements forward propagation and backpropagation from scratch."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+np.random.seed(42)
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=float)
+y = np.array([[0], [1], [1], [0]], dtype=float)
+
+def sigmoid(z):
+    return 1.0 / (1.0 + np.exp(-z))
+
+def sigmoid_deriv(a):
+    return a * (1.0 - a)
+
+W1 = np.random.randn(2, 4) * 1.5
+b1 = np.zeros((1, 4))
+W2 = np.random.randn(4, 1) * 1.5
+b2 = np.zeros((1, 1))
+
+lr = 0.5
+for epoch in range(1, 4001):
+    h = sigmoid(X @ W1 + b1)
+    y_hat = sigmoid(h @ W2 + b2)
+    loss = np.mean((y - y_hat) ** 2)
+
+    d_z2 = (2 * (y_hat - y) / len(X)) * sigmoid_deriv(y_hat)
+    dW2 = h.T @ d_z2
+    db2 = np.sum(d_z2, axis=0, keepdims=True)
+
+    d_z1 = (d_z2 @ W2.T) * sigmoid_deriv(h)
+    dW1 = X.T @ d_z1
+    db1 = np.sum(d_z1, axis=0, keepdims=True)
+
+    W2 -= lr * dW2; b2 -= lr * db2
+    W1 -= lr * dW1; b1 -= lr * db1
+
+    if epoch in (1, 1000, 4000):
+        print(f"Epoch {epoch:>4} | Loss = {loss:.5f}")
+
+print("\\nFinal XOR Predictions:")
+for inp, target, pred in zip(X, y, y_hat):
+    print(f"  Input {inp.astype(int).tolist()} -> Target: {int(target[0])} | Predicted: {pred[0]:.4f}")`}
+/>
+
+---
+
+## 6. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-08-nn-quiz"
+  question="Why did AdamW replace original Adam as the standard optimizer for training Transformers?"
+  options={[
+    "AdamW does not require gradients or backpropagation",
+    "AdamW decouples L2 weight decay from Adam's adaptive learning rate scaling, yielding far better regularization and generalization",
+    "AdamW removes all non-linear activation functions",
+    "AdamW converts FP32 weights into 1-bit binary integers"
+  ]}
+  correctIndex={1}
+  explanation="In standard Adam, adding L2 weight decay to the loss mixes the penalty with adaptive gradient variance scaling. AdamW applies weight decay directly to the weights after the adaptive step."
+/>

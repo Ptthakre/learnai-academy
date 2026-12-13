@@ -1,0 +1,129 @@
+---
+title: "RAG, GraphRAG, MCP & Autonomous AI Agents"
+moduleNumber: 13
+phase: "Stage 4: Modern Frontier AI (LLMs, Multimodal & RL)"
+durationMinutes: 35
+description: "Build production knowledge & agentic systems: Hybrid RAG + Cross-Encoder Reranking + GraphRAG, Function Calling, Model Context Protocol (MCP), ReAct & Plan-and-Solve loops, Memory Architectures & Multi-Agent Orchestration."
+keyOutcomes:
+  - "Design Hybrid RAG pipelines combining BM25, Dense Vectors, RRF & Cross-Encoder Reranking"
+  - "Understand GraphRAG for multi-hop entity & relationship synthesis"
+  - "Connect LLMs to live tools via Function Calling & Model Context Protocol (MCP)"
+  - "Compare ReAct, Plan-and-Solve, Agent Memory (Episodic/Semantic) & Multi-Agent patterns"
+tags: ["rag", "graphrag", "mcp", "agents", "react", "plan-and-solve", "reranking", "rrf"]
+hasPythonLab: true
+publishedAt: "2026-02-01"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Production RAG, Reranking & GraphRAG
+
+**Retrieval-Augmented Generation (RAG)** grounds an LLM in external, up-to-date, permission-checked knowledge rather than relying solely on frozen weights:
+
+1. **Hybrid Retrieval (Dense + BM25):** Combines semantic vector similarity with exact lexical keyword search, merged cleanly via **Reciprocal Rank Fusion (RRF)**:
+   $$\text{RRF}(d) = \sum_{r \in \text{retrievers}} \frac{1}{k + \text{rank}_r(d)}, \quad k = 60$$
+2. **Cross-Encoder Reranking:** Fast bi-encoders embed query and chunks *separately*. A **Cross-Encoder Reranker** reads `(query, chunk)` together with full cross-attention over the top 50 candidates, scoring the top 5 with dramatically higher precision.
+3. **GraphRAG (Knowledge Graph + Vector Search):** Standard chunk-based RAG struggles on *global* or *multi-hop* questions (*"How do all suppliers in Region X connect to Product Y?"*). **GraphRAG** extracts entities and relationships into a **Knowledge Graph** + hierarchical community summaries—letting retrieval traverse multi-hop structural links!
+
+---
+
+## 2. Tool Use, Function Calling & Model Context Protocol (MCP)
+
+To act in the real world, models need standardized ways to connect to external systems:
+
+- **Function / Tool Calling:** You declare typed JSON Schemas for functions (`query_sql`, `send_email`, `search_docs`). The model emits structured arguments; your runtime executes the function safely and returns an Observation.
+- **Model Context Protocol (MCP):** An open standard acting like **"USB-C for AI tools."** Instead of writing custom glue code for every AI app $\times$ every data source (GitHub, Postgres, Slack, Drive), an **MCP Server** exposes standardized **Tools, Resources, and Prompts** once—and any MCP-compatible AI host or agent can discover and invoke them securely!
+
+---
+
+## 3. Agentic Reasoning Loops, Memory & Orchestration
+
+What separates an **Autonomous Agent** from a single prompt? A goal-directed control loop with tools and memory:
+
+### Reasoning Loops
+- **ReAct (Reason + Act):** Alternates `Thought -> Action (Tool) -> Observation` step-by-step, adapting dynamically to surprises in tool results.
+- **Plan-and-Solve:** First generates an explicit multi-step checklist/plan *before* touching tools, then executes sub-tasks (and re-plans if a step fails)—reducing drift on long tasks.
+
+### Agent Memory Architectures
+- **Working (Short-Term) Memory:** The active LLM context window holding current task state and recent tool observations.
+- **Episodic Memory:** Logs of past task trajectories (*"Last time deployment failed with error X, fix Y worked"*), retrieved to avoid repeating mistakes.
+- **Semantic Memory:** Long-term structured facts, user preferences, and domain knowledge stored in vector DBs or knowledge graphs.
+
+### Multi-Agent Orchestration
+Complex projects often split responsibilities across specialized agents:
+- **Supervisor / Router Pattern:** One coordinator delegates sub-tasks to specialist workers (Researcher, Coder, Verifier) and aggregates results.
+- **Handoffs & Guardrails:** Always enforce `max_steps` budgets, sandboxing, and **Human-in-the-Loop (HITL)** approval before irreversible actions (payments, deletes, emails).
+
+<KeyTakeaway title="Workflows vs. Autonomous Agents">
+  Use deterministic <strong>workflows</strong> whenever steps are known upfront. Introduce <strong>ReAct / Plan-and-Solve agents</strong> with strict step caps and MCP tools when tasks require dynamic branching based on what the model discovers.
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: Hybrid RRF Retrieval + ReAct Tool-Calling Agent
+
+Run both core systems in Python: first fuse BM25 + dense vector rankings with **RRF**, then execute a multi-step **ReAct Agent** calling verified tools!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-13-rag-agents"
+  title="Lab 13: Hybrid RRF Ranker & ReAct Tool-Calling Agent"
+  description="Demonstrates Reciprocal Rank Fusion and a bounded Thought -> Action -> Observation loop."
+  initialCode={`import json
+
+# --- Part 1: Hybrid RRF (BM25 + Vector) ---
+bm25_ranks   = ["doc_err_502", "doc_auth_guide", "doc_billing_faq"]
+vector_ranks = ["doc_auth_guide", "doc_sso_setup", "doc_err_502"]
+rrf = {}
+for rank, doc in enumerate(bm25_ranks, 1):
+    rrf[doc] = rrf.get(doc, 0.0) + 1.0 / (60 + rank)
+for rank, doc in enumerate(vector_ranks, 1):
+    rrf[doc] = rrf.get(doc, 0.0) + 1.0 / (60 + rank)
+
+print("=== 1. Hybrid RRF Ranking ===")
+for doc, score in sorted(rrf.items(), key=lambda x: x[1], reverse=True):
+    print(f"  {doc:<16} -> RRF = {score:.5f}")
+
+# --- Part 2: ReAct Agent Loop ---
+METRICS = {"q3_revenue": 4_200_000, "q4_revenue": 5_040_000}
+TOOLS = {
+    "lookup_metric": lambda name: str(METRICS.get(name, "NOT_FOUND")),
+    "pct_growth": lambda old, new: f"{((new - old) / old) * 100:.2f}%",
+}
+
+def mock_policy(step: int) -> dict:
+    if step == 1: return {"thought": "Fetch Q3 revenue.", "action": "lookup_metric", "args": {"name": "q3_revenue"}}
+    if step == 2: return {"thought": "Fetch Q4 revenue.", "action": "lookup_metric", "args": {"name": "q4_revenue"}}
+    if step == 3: return {"thought": "Compute growth %.", "action": "pct_growth", "args": {"old": 4200000, "new": 5040000}}
+    return {"thought": "Ready to answer.", "final": "Revenue grew 20.00% from Q3 ($4.20M) to Q4 ($5.04M)."}
+
+print("\\n=== 2. ReAct Agent Execution ===")
+for step in range(1, 6):
+    d = mock_policy(step)
+    print(f"Step {step} | Thought: {d['thought']}")
+    if "final" in d:
+        print("FINAL ANSWER:", d["final"])
+        break
+    obs = TOOLS[d["action"]](**d["args"])
+    print(f"         Action: {d['action']}({json.dumps(d['args'])}) -> Obs: {obs}")`}
+/>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-13-agents-quiz"
+  question="What problem does the Model Context Protocol (MCP) solve for agentic AI systems?"
+  options={[
+    "It replaces Transformer self-attention with decision trees",
+    "It provides a standardized protocol for AI hosts/agents to discover and invoke external tools, resources, and prompts without custom one-off integrations per app",
+    "It eliminates the need for prompt injection defenses",
+    "It compresses 16-bit model weights to 4-bit"
+  ]}
+  correctIndex={1}
+  explanation="MCP acts like a universal connector standard between AI applications and external data/tool servers, letting any MCP-compatible client use any MCP server cleanly."
+/>

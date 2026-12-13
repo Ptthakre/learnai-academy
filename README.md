@@ -1,23 +1,15 @@
 # LearnAI Academy
 
-A complete, beginner-friendly Artificial Intelligence learning platform taking learners from **"What Is Artificial Intelligence?"** to **Neural Networks, Transformers, Embeddings, RAG, LoRA Fine-Tuning, AI Agents, and Production Inference** in one place.
+A complete, beginner-friendly Artificial Intelligence learning platform taking learners across **Stages 0–5 (17 Interactive Modules)**—from the Turing Test, Linear Algebra, and Classical Search through Deep Learning, Transformers, Multimodal Diffusion, RAG, Reinforcement Learning, MLOps, and AI Safety & Governance.
 
-## Curriculum (10 Interactive Modules)
+## Curriculum (Stages 0–5)
 
-- **Phase 1: Foundations**
-  1. What Is Artificial Intelligence?
-  2. Machine Learning & Gradient Descent
-- **Phase 2: Deep Learning & Transformers**
-  3. Neural Networks & Backpropagation
-  4. Deep Learning Architectures: CNNs, RNNs & Sequences
-  5. Transformers & How Large Language Models Work
-  6. How Frontier LLMs Are Trained: Pretraining, Scaling & RLHF
-- **Phase 3: Applied AI & Agents**
-  7. Embeddings, Semantic Space & Vector Databases
-  8. Prompt Engineering, Structured Outputs & AI Agents
-  9. RAG, Hybrid Search & Fine-Tuning (LoRA)
-- **Phase 4: Production Systems**
-  10. Evaluation, Safety & Production Inference
+- **Stage 0: Conceptual Foundations & Taxonomy of AI** (`01`–`02`)
+- **Stage 1: Mathematical & Programming Foundations** (`03`–`04`)
+- **Stage 2: Classical Machine Learning & Search** (`05`–`07`)
+- **Stage 3: Deep Learning Fundamentals** (`08`–`09`)
+- **Stage 4: Modern Frontier AI (LLMs, Multimodal & RL)** (`10`–`14`)
+- **Stage 5: Production Systems, Optimization & Governance** (`15`–`17`)
 
 ## Local Development
 
@@ -32,4 +24,4 @@ npm run dev
 npm run build
 ```
 
-Static output is generated in `dist/` and ready for Cloudflare Workers Static Assets or Cloudflare Pages.
+Static output is generated in `dist/` and deployed on Cloudflare Workers Static Assets.

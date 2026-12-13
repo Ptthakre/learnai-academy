@@ -1,0 +1,154 @@
+---
+title: "Classical Search, Game Theory & Logic (Pre-ML AI)"
+moduleNumber: 5
+phase: "Stage 2: Classical Machine Learning & Search"
+durationMinutes: 28
+description: "Master the classical AI algorithms that power pathfinding, game engines, planning, and formal reasoning: BFS, DFS, UCS, A* Search, Minimax, Alpha-Beta Pruning, MCTS, Nash Equilibrium, Logic & Bayesian Networks."
+keyOutcomes:
+  - "Compare Uninformed Search (BFS, DFS, Uniform Cost Search)"
+  - "Apply Informed Search (Greedy Best-First, A*) with admissible & consistent heuristics"
+  - "Understand Adversarial Search (Minimax, Alpha-Beta Pruning, MCTS) & Nash Equilibrium"
+  - "Connect Propositional Logic, FOL, SAT solvers & Bayesian Belief Networks"
+tags: ["a-star", "bfs-dfs", "minimax", "mcts", "nash-equilibrium", "bayesian-networks", "sat"]
+hasPythonLab: true
+publishedAt: "2026-01-11"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Uninformed vs. Informed Search
+
+Long before neural networks existed, AI solved navigation, scheduling, and puzzle solving by modeling problems as a **State Graph**—nodes are states, edges are actions—and searching for a path from `Start` to `Goal`.
+
+### Uninformed (Blind) Search
+Knows nothing about how close any node is to the goal:
+- **Breadth-First Search (BFS):** Uses a FIFO Queue; explores level-by-level. **Guaranteed shortest path** when all step costs are equal, but uses $O(b^d)$ memory.
+- **Depth-First Search (DFS):** Uses a LIFO Stack; dives all the way down one branch before backtracking. Tiny $O(b \cdot d)$ memory, yet can get trapped in deep sub-optimal branches.
+- **Uniform Cost Search (UCS / Dijkstra):** Always expands the node with the lowest cumulative path cost $g(n)$. Optimal for weighted graphs where step costs differ.
+
+### Informed (Heuristic) Search
+Uses a **heuristic function $h(n)$** estimating the remaining cost from node $n$ to the goal (e.g., straight-line Manhattan or Euclidean distance on a map):
+- **Greedy Best-First Search:** Expands whatever looks closest to the goal ($f(n) = h(n)$). Fast, but ignores distance already traveled—so it can take crooked dead-ends and is **not optimal**.
+- **A* Search ($f(n) = g(n) + h(n)$):** Combines **actual cost so far $g(n)$** + **estimated remaining cost $h(n)$**.
+  - **Admissible Heuristic:** Never *overestimates* true remaining distance ($0 \le h(n) \le h^*(n)$)—guarantees A* finds the **exact optimal path**!
+  - **Consistent (Monotonic) Heuristic:** Satisfies the triangle inequality $h(n) \le c(n, n') + h(n')$, ensuring the first time A* pops a node from the priority queue, its shortest path is already finalized.
+
+---
+
+## 2. Adversarial Search & Game Theory
+
+When an opponent is actively trying to beat you (Chess, Go, Auctions, Cybersecurity):
+
+- **Minimax Algorithm:** Assumes your opponent plays optimally. **MAX** maximizes your score; **MIN** minimizes it, backing scores up from terminal game states.
+- **Alpha-Beta Pruning:** Tracks best guaranteed MAX score ($\alpha$) and MIN score ($\beta$). The instant a branch proves worse than an already guaranteed option, prune the entire subtree—cutting search depth requirements in **half** without changing the final move!
+- **Monte Carlo Tree Search (MCTS):** Instead of scanning every move exhaustively (impossible in Go's $10^{170}$ board states!), runs four repeating phases—**Selection (UCB1)** $\to$ **Expansion** $\to$ **Simulation / Value Eval** $\to$ **Backpropagation**—powering **AlphaGo / AlphaZero** and modern LLM tree-search reasoning!
+- **Nash Equilibrium:** A multi-agent strategy profile where **no player can improve their payoff by unilaterally changing their own strategy**—fundamental to multi-agent AI, auction design, and GAN training dynamics.
+
+---
+
+## 3. Constraint Satisfaction, Logic & Probabilistic Graphs
+
+- **Propositional Logic:** Boolean variables (`A AND B -> C`) combined with truth-preserving inference rules.
+- **First-Order Logic (FOL):** Adds objects, predicates, and quantifiers (`∀x Human(x) -> Mortal(x)`), enabling expressive relational reasoning.
+- **SAT Solvers (Boolean Satisfiability):** Modern CDCL SAT/SMT solvers verify hardware chips, airline crew schedules, and software correctness across millions of Boolean clauses.
+- **Bayesian Belief Networks (DAGs):** Directed Acyclic Graphs encoding **causal and conditional probability dependencies** ($P(\text{WetGrass} \mid \text{Rain}, \text{Sprinkler})$), letting AI reason cleanly under partial observations without exponential joint tables.
+
+<KeyTakeaway title="Why Classical Search Matters Even in the LLM Era">
+  Modern reasoning models (and AlphaProof / AlphaCode) explicitly fuse <strong>neural intuition</strong> (to propose promising steps) with <strong>A* / MCTS tree search and formal verifiers</strong> to solve math, coding, and planning problems far beyond pure single-pass guessing.
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: BFS vs. A* Pathfinding in Python
+
+Watch **BFS** blindly flood every cell around an obstacle wall while **A\*** uses a Manhattan distance heuristic $h(n)$ to steer directly toward the goal with far fewer explored nodes!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-05-astar"
+  title="Lab 05: BFS vs. A* Grid Pathfinding"
+  description="Compares nodes explored and shortest path length on a grid with obstacles."
+  initialCode={`import heapq
+from collections import deque
+
+# 7x8 Grid: '.' = open, '#' = wall
+GRID = [
+    "S......#",
+    ".#####.#",
+    ".....#.#",
+    "###..#..",
+    ".....##.",
+    ".###....",
+    ".......G",
+]
+
+R, C = len(GRID), len(GRID[0])
+start = next((r, c) for r in range(R) for c in range(C) if GRID[r][c] == "S")
+goal  = next((r, c) for r in range(R) for c in range(C) if GRID[r][c] == "G")
+
+def neighbors(r, c):
+    for dr, dc in [(-1,0),(1,0),(0,-1),(0,1)]:
+        nr, nc = r + dr, c + dc
+        if 0 <= nr < R and 0 <= nc < C and GRID[nr][nc] != "#":
+            yield (nr, nc)
+
+# 1. Breadth-First Search (Uninformed)
+q = deque([(start, 0)])
+seen_bfs = {start}
+bfs_explored = 0
+bfs_dist = None
+while q:
+    pos, d = q.popleft()
+    bfs_explored += 1
+    if pos == goal:
+        bfs_dist = d
+        break
+    for nxt in neighbors(*pos):
+        if nxt not in seen_bfs:
+            seen_bfs.add(nxt)
+            q.append((nxt, d + 1))
+
+# 2. A* Search (Informed with admissible Manhattan heuristic)
+def manhattan(a, b):
+    return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+pq = [(manhattan(start, goal), 0, start)]
+best_g = {start: 0}
+astar_explored = 0
+astar_dist = None
+while pq:
+    f, g, pos = heapq.heappop(pq)
+    astar_explored += 1
+    if pos == goal:
+        astar_dist = g
+        break
+    for nxt in neighbors(*pos):
+        ng = g + 1
+        if ng < best_g.get(nxt, 10**9):
+            best_g[nxt] = ng
+            heapq.heappush(pq, (ng + manhattan(nxt, goal), ng, nxt))
+
+print(f"Start: {start} -> Goal: {goal}")
+print(f"BFS (Uninformed) : shortest_steps = {bfs_dist} | nodes_explored = {bfs_explored}")
+print(f"A*  (Manhattan)  : shortest_steps = {astar_dist} | nodes_explored = {astar_explored}")`}
+/>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-05-search-quiz"
+  question="What condition MUST a heuristic h(n) satisfy for A* Search to guarantee finding the true lowest-cost optimal path?"
+  options={[
+    "It must always overestimate the true remaining distance",
+    "It must be admissible — never overestimating the true remaining cost to reach the goal",
+    "It must equal zero everywhere except at the goal",
+    "It must use random Monte Carlo rollouts"
+  ]}
+  correctIndex={1}
+  explanation="An admissible heuristic satisfies 0 <= h(n) <= h*(n), meaning it never overestimates remaining cost. This guarantees A* will never discard a truly optimal path prematurely."
+/>

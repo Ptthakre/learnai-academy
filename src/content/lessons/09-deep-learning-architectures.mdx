@@ -1,0 +1,121 @@
+---
+title: "Specialized Deep Learning Architectures (CV, Sequence, Graph & Representation)"
+moduleNumber: 9
+phase: "Stage 3: Deep Learning Fundamentals"
+durationMinutes: 32
+description: "Explore domain-specialized neural architectures: CNNs, ResNet, Vision Transformers (ViT), YOLO & SAM; RNNs, LSTMs, GRUs, TCNs & Graph Neural Networks (GCN/GraphSAGE); and Autoencoders, VAEs, SimCLR & MAE."
+keyOutcomes:
+  - "Understand CNN mechanics (kernels, stride, padding, pooling) & ResNet skip connections"
+  - "Compare Vision Transformers (ViT), YOLO/Faster R-CNN object detection & U-Net/SAM segmentation"
+  - "Contrast RNNs, LSTMs, GRUs, TCNs & Graph Neural Networks (GCN, GraphSAGE)"
+  - "Master Representation Learning via Autoencoders, VAEs, SimCLR & Masked Autoencoders (MAE)"
+tags: ["cnn", "resnet", "vit", "yolo", "sam", "lstm", "gnn", "vae", "simclr"]
+hasPythonLab: true
+publishedAt: "2026-01-16"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Computer Vision Architectures
+
+Plain MLPs explode in parameter count on high-resolution photos. Computer Vision solved this with spatial architectures:
+
+- **Convolutional Neural Networks (CNNs):** Slide small shared kernels ($3\times 3$) across an image. Three hyperparameters control output size:
+  - **Kernel Size:** Width/height of the receptive window.
+  - **Stride:** How many pixels the kernel jumps per step (`stride=2` halves dimensions).
+  - **Padding:** Adding zero borders so edge pixels aren't shrunk away.
+  - **Pooling (Max/Avg):** Downsamples feature maps to build translation invariance.
+- **ResNet (Residual Networks, 2015):** Introduced **skip connections** ($y = F(x) + x$), allowing gradients to flow smoothly through **150+ layers** without vanishing—a design later adopted by every Transformer!
+- **Vision Transformers (ViT):** Splits an image into $16\times 16$ pixel patches, flattens each patch into a token embedding, and applies standard Transformer Self-Attention—powering CLIP and modern Multimodal VLMs.
+- **Object Detection (`Faster R-CNN`, `YOLO`):**
+  - **Faster R-CNN (Two-Stage):** Proposes candidate bounding regions first, then classifies each box (high accuracy).
+  - **YOLO — You Only Look Once (Single-Stage):** Predicts bounding boxes and classes across the entire grid in **one forward pass** for real-time 60+ FPS video!
+- **Image Segmentation (`U-Net`, `SAM`):** Pixel-level masks rather than boxes. **U-Net** uses an encoder-decoder U-shape with skip connections (gold standard in medical imaging); Meta's **SAM (Segment Anything Model)** enables promptable zero-shot segmentation on any object.
+
+---
+
+## 2. Sequential & Graph Data Architectures
+
+- **RNNs, LSTMs & GRUs:** Process sequences token-by-token maintaining a hidden memory state $h_t$. **LSTMs** (input, forget, output gates) and **GRUs** (lighter 2-gate variant) mitigated short-term memory decay, though sequential dependency still blocked parallel GPU training.
+- **Temporal Convolutional Networks (TCNs):** Replace recurrence with **1D causal dilated convolutions**—allowing parallel training over audio and time-series with exponentially growing receptive fields.
+- **Graph Neural Networks (GNNs):** Data like social networks, molecules, and Knowledge Graphs have no fixed grid or left-to-right order! GNNs use **Message Passing**, where every node updates its embedding by aggregating features from its neighbors:
+  - **GCN (Graph Convolutional Network):** Spectral/normalized averaging across a node's 1-hop neighborhood.
+  - **GraphSAGE:** Samples fixed-size neighbor sets and learns aggregators (mean, LSTM, pooling) so it scales inductively to brand-new unseen nodes in billion-edge graphs!
+
+---
+
+## 3. Representation Learning & Self-Supervised Pretraining
+
+How do models learn rich visual and semantic features without millions of manual labels?
+
+- **Autoencoders (AE):** Compress input $x \to$ tiny bottleneck latent $z \to$ reconstruct $\hat{x}$. Forces the bottleneck to capture only essential structure (denoising, anomaly detection).
+- **Variational Autoencoders (VAEs):** Instead of encoding a single point $z$, encode a **probability distribution** ($\mu, \sigma$) regularized by KL divergence toward $\mathcal{N}(0, I)$—making the latent space smooth and **generative** (critical for Latent Diffusion like Stable Diffusion!).
+- **Self-Supervised Contrastive Learning (`SimCLR`):** Creates two augmented crops of the same photo (positive pair) vs. crops from other photos (negatives) and trains a **Metric Learning** contrastive loss so same-image views align closely.
+- **Masked Autoencoders (`MAE`):** Randomly masks **75% of image patches** and trains a ViT encoder-decoder to reconstruct missing pixels—learning deep visual physics with zero labels.
+
+<KeyTakeaway title="Universal Representation Principle">
+  Whether you use <strong>CNNs</strong> for grids, <strong>GNNs</strong> for graphs, or <strong>ViTs + SimCLR/MAE</strong> for self-supervised vision, the goal is identical: turn messy raw inputs into compact, structured vector representations.
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: 2D Image Edge-Detection Convolution in NumPy
+
+Run a sliding $3\times 3$ Sobel vertical edge-detection kernel across a $6\times 6$ grayscale image to inspect the exact output feature map produced by a CNN layer!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-09-cnn-conv"
+  title="Lab 09: 2D CNN Convolution Filter (NumPy)"
+  description="Slides a 3x3 vertical edge kernel across a 6x6 pixel matrix (stride=1, padding=0)."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+image = np.array([
+    [10, 10, 10,  0,  0,  0],
+    [10, 10, 10,  0,  0,  0],
+    [10, 10, 10,  0,  0,  0],
+    [10, 10, 10,  0,  0,  0],
+    [10, 10, 10,  0,  0,  0],
+    [10, 10, 10,  0,  0,  0],
+], dtype=float)
+
+kernel = np.array([
+    [ 1,  0, -1],
+    [ 2,  0, -2],
+    [ 1,  0, -1],
+], dtype=float)
+
+out_h = image.shape[0] - kernel.shape[0] + 1
+out_w = image.shape[1] - kernel.shape[1] + 1
+feature_map = np.zeros((out_h, out_w))
+
+for r in range(out_h):
+    for c in range(out_w):
+        feature_map[r, c] = np.sum(image[r:r+3, c:c+3] * kernel)
+
+print("Input 6x6 Image:")
+print(image.astype(int))
+print("\\n4x4 Feature Map (40 = strong vertical edge detected!):")
+print(feature_map.astype(int))`}
+/>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-09-arch-quiz"
+  question="Why does GraphSAGE sample a fixed number of neighbors per node instead of loading a node's entire neighborhood like basic GCNs?"
+  options={[
+    "GraphSAGE only works on grayscale images",
+    "Neighbor sampling prevents memory explosion on hub nodes and allows inductive generalization to unseen nodes",
+    "GraphSAGE eliminates the need for weights",
+    "GCNs cannot use activation functions"
+  ]}
+  correctIndex={1}
+  explanation="In real-world graphs, celebrity/hub nodes can have millions of edges. GraphSAGE samples fixed-size neighborhoods so mini-batch training stays bounded and generalizes inductively to new nodes."
+/>

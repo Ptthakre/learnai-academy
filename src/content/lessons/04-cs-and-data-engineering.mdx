@@ -1,0 +1,138 @@
+---
+title: "Python, Data Engineering & Preprocessing"
+moduleNumber: 4
+phase: "Stage 1: Mathematical & Programming Foundations"
+durationMinutes: 30
+description: "Master the engineering backbone of AI: modern Python patterns (OOP, decorators, generators, asyncio), vectorized NumPy/Pandas/Polars, Big-O, SQL/NoSQL, Git/Linux, and leakage-free data preprocessing."
+keyOutcomes:
+  - "Write clean Python using OOP, functional tools, decorators, generators, type hints & asyncio"
+  - "Accelerate math 50x+ using NumPy vectorization and choose Pandas vs. Polars"
+  - "Understand Big-O complexity, SQL vs. NoSQL, Git workflows & virtual environments"
+  - "Prevent data leakage while imputing, scaling, encoding & handling class imbalance"
+tags: ["python", "numpy", "pandas", "polars", "preprocessing", "data-leakage", "big-o"]
+hasPythonLab: true
+publishedAt: "2026-01-09"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. The Python Ecosystem for AI Engineering
+
+AI runs on Python because it pairs readable syntax with ultra-fast C/CUDA libraries under the hood. Production AI engineers rely on these language features daily:
+
+- **Core Data Structures:** `list` (ordered), `tuple` (immutable), `dict` ($O(1)$ hash map), and `set` ($O(1)$ uniqueness/membership).
+- **Object-Oriented Programming (OOP):** Classes, inheritance, and magic methods (`__init__`, `__call__`, `__len__`, `__getitem__`)—essential for PyTorch `nn.Module` layers and custom `Dataset` classes.
+- **Functional Programming:** Pure functions, `map`/`filter`, list comprehensions, and `lambda` expressions for declarative data transforms.
+- **Decorators (`@timer`, `@torch.no_grad()`):** Wrap functions cleanly to add logging, caching, or disable autograd tracking.
+- **Generators (`yield`):** Stream gigabytes of training data one batch at a time with **$O(1)$ RAM**, instead of loading entire datasets into memory.
+- **Type Hinting (`pydantic`, `typing`):** Catch shape/schema bugs early and define strict JSON tool schemas for LLMs (`def score(x: list[float]) -> float`).
+- **Asynchronous Execution (`asyncio`):** Call dozens of external LLM APIs or vector DB queries **concurrently** (`await asyncio.gather(...)`) instead of blocking sequentially.
+
+---
+
+## 2. Numerical, Tabular & Visualization Libraries
+
+- **NumPy (Vectorization):** Replaces slow Python `for` loops with contiguous C-memory SIMD array operations—frequently **20&times; to 100&times; faster**.
+- **Pandas vs. Polars:**
+  - **Pandas:** The classic Python DataFrame library for exploratory analysis and scikit-learn pipelines.
+  - **Polars:** Written in Rust with Apache Arrow columnar memory, lazy query optimization, and multi-core execution—often **5&times; to 30&times; faster** on multi-GB tables.
+- **Visualization:** **Matplotlib** (low-level control), **Seaborn** (statistical plots like heatmaps/distributions), and **Plotly** (interactive browser dashboards).
+
+---
+
+## 3. Software & Data Engineering Fundamentals
+
+- **Big-O Time & Space Complexity:** Knowing why brute-force search is $O(N)$, sorting is $O(N \log N)$, hash lookup is $O(1)$, and Transformer self-attention is $O(N^2)$ immediately tells you what breaks at 10 million rows or 100K tokens.
+- **SQL & Relational Databases (PostgreSQL):** Joins, aggregations, window functions (`ROW_NUMBER()`, `PARTITION BY`), and indexes for structured analytics—plus `pgvector` for hybrid AI apps.
+- **NoSQL Stores:** Document databases (MongoDB), key-value caches (Redis for semantic caching), and wide-column/graph stores (Neo4j for GraphRAG).
+- **Tooling Essentials:** **Git** (`branch`, `commit`, `rebase`, PR reviews), **Linux CLI** (`grep`, `rg`, `awk`, `ssh`, `tmux`, `nvidia-smi`), and isolated **virtual environments** (`uv`, `venv`, `conda`) so package versions never collide.
+
+---
+
+## 4. Data Preprocessing, EDA & Preventing Data Leakage
+
+Real-world datasets are always messy. Before feeding tables into any ML model:
+
+1. **Missing Value Imputation:** Drop sparse columns or impute numerical gaps with **mean/median** (or model-based KNN imputation) and categorical gaps with `"Missing"` or mode—*plus* add a binary `was_missing` indicator flag!
+2. **Outlier Detection:** Inspect boxplots, Z-scores ($|z| > 3$), or Interquartile Range (IQR) to cap sensor glitches without deleting genuine fraud spikes.
+3. **Feature Scaling:**
+   - **Standardization (Z-Score):** $x' = \frac{x - \mu}{\sigma}$ (zero mean, unit variance—great for Linear Models, SVMs, Neural Nets).
+   - **Min-Max Normalization:** $x' = \frac{x - x_{\min}}{x_{\max} - x_{\min}} \in [0, 1]$ (sensitive to outliers; great for pixel intensities).
+4. **Categorical Encoding:**
+   - **One-Hot Encoding:** Separate binary columns for unordered categories (`Red, Blue, Green`).
+   - **Ordinal Encoding:** Integer ranks (`Low=0, Med=1, High=2`) when order carries meaning.
+   - **Target Encoding:** Replace high-cardinality IDs (`zip_code`) with smoothed mean target rate—*must* be computed strictly inside training folds!
+5. **Class Imbalance:** When fraud is 0.5% of rows, accuracy lies (`99.5%` by predicting all safe!). Fix with **class weights** in the loss function, **undersampling**, or **SMOTE** (synthesizing minority neighbors—only on training data!).
+
+<KeyTakeaway title="The #1 Sin in Applied ML: Data Leakage">
+  <strong>Always split Train/Test FIRST</strong> before fitting scalers, imputers, PCA, or SMOTE! If you compute the mean or SMOTE synthetic samples across the entire dataset before splitting, test information leaks into training—creating fake 99% scores that collapse in production.
+</KeyTakeaway>
+
+---
+
+## 5. Hands-On Lab: Vectorized NumPy Speedup & Leakage-Free Standardization
+
+Compare a pure-Python `for` loop against vectorized NumPy, and verify how to properly fit a `StandardScaler` on training data only before transforming unseen test data.
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-04-cs-data"
+  title="Lab 04: NumPy Vectorization & Leakage-Free Scaling"
+  description="Benchmarks Python loops vs. NumPy and demonstrates train-only fit() / transform()."
+  packages={["numpy"]}
+  initialCode={`import time
+import numpy as np
+
+# 1. Vectorization Benchmark: Dot product of 200,000 numbers
+size = 200_000
+a_list = list(range(size))
+b_list = [x * 0.5 for x in range(size)]
+a_np = np.arange(size, dtype=float)
+b_np = a_np * 0.5
+
+t0 = time.perf_counter()
+dot_py = sum(x * y for x, y in zip(a_list, b_list))
+py_ms = (time.perf_counter() - t0) * 1000
+
+t1 = time.perf_counter()
+dot_np = float(np.dot(a_np, b_np))
+np_ms = (time.perf_counter() - t1) * 1000
+
+print(f"Python loop : {py_ms:.2f} ms")
+print(f"NumPy dot   : {np_ms:.2f} ms  (Speedup: {py_ms / max(np_ms, 1e-4):.1f}x)")
+
+# 2. Leakage-Free Feature Standardization
+X_train = np.array([[10.0, 100.0], [20.0, 200.0], [30.0, 300.0]])
+X_test  = np.array([[40.0, 400.0]])  # Unseen future sample
+
+# Fit statistics ONLY on X_train!
+train_mean = X_train.mean(axis=0)
+train_std  = X_train.std(axis=0)
+
+X_train_scaled = (X_train - train_mean) / train_std
+X_test_scaled  = (X_test - train_mean) / train_std
+
+print("\\nTrain mean/std used for both splits:", train_mean, train_std)
+print("Scaled X_train:\\n", np.round(X_train_scaled, 3))
+print("Scaled X_test :", np.round(X_test_scaled, 3))`}
+/>
+
+---
+
+## 6. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-04-cs-quiz"
+  question="You normalize your entire dataset to zero mean and unit variance using StandardScaler BEFORE splitting into 80% training and 20% test sets. What bug did you just introduce?"
+  options={[
+    "Underfitting due to small batch size",
+    "Data leakage — statistics from the held-out test set leaked into the training transformation",
+    "Vanishing gradients in NumPy",
+    "Exponential Big-O time complexity"
+  ]}
+  correctIndex={1}
+  explanation="Fitting scalers, imputers, or SMOTE before splitting leaks distribution statistics from the test set into training. Always fit preprocessing strictly on the training split and apply .transform() to validation/test."
+/>

@@ -1,0 +1,106 @@
+---
+title: "Distributed Training, Compression & Inference Optimization"
+moduleNumber: 15
+phase: "Stage 5: Production Systems, Optimization & Governance"
+durationMinutes: 35
+description: "Engineer AI at scale: master Distributed Training (DP, TP, PP, ZeRO, BF16/FP8), Model Compression (PTQ, QAT, Pruning, Distillation), High-Throughput Serving (vLLM PagedAttention, Continuous Batching, Speculative Decoding, TensorRT) & GPU/TPU Hardware."
+keyOutcomes:
+  - "Compare Data, Tensor & Pipeline Parallelism, ZeRO sharding & Mixed Precision (FP16, BF16, FP8)"
+  - "Apply PTQ, QAT, Pruning & Knowledge Distillation to shrink models cleanly"
+  - "Optimize serving with Continuous Batching, PagedAttention, Speculative Decoding, ONNX & TensorRT"
+  - "Understand GPU Memory Hierarchy (SRAM vs. HBM), CUDA Kernels & TPUs"
+tags: ["distributed-training", "zero", "quantization", "vllm", "paged-attention", "speculative-decoding", "tensorrt", "gpu-tpu"]
+hasPythonLab: true
+publishedAt: "2026-02-07"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Distributed Training & Mixed Precision
+
+A 70B-parameter model in 32-bit floats with AdamW optimizer states requires **over 1 TB of memory**—far beyond a single 80GB H100 GPU. Engineers scale across GPU clusters using four parallelism strategies:
+
+- **Data Parallelism (`DDP`):** Replicates the full model on every GPU, splits each mini-batch across GPUs, and averages gradients via `AllReduce`.
+- **ZeRO (Zero Redundancy Optimizer / `FSDP`):** Eliminates memory duplication by sharding Optimizer states (ZeRO-1), Gradients (ZeRO-2), and even Model Parameters (ZeRO-3) across GPUs!
+- **Tensor Parallelism (`TP`):** Splits individual matrix multiplications ($XW$) horizontally/vertically *within* a layer across GPUs connected via ultra-fast **NVLink**.
+- **Pipeline Parallelism (`PP`):** Places Layers 1–16 on GPU 0, Layers 17–32 on GPU 1, streaming micro-batches like an assembly line.
+
+### Mixed-Precision Training (`FP16`, `BF16`, `FP8`)
+- **FP16:** Narrow exponent range can overflow/underflow gradients without loss scaling.
+- **BF16 (Brain Float 16):** Keeps FP32's wide exponent range with lower mantissa precision—**standard for LLM training** with zero loss-scaling headaches!
+- **FP8:** Supported natively on Hopper/Blackwell GPUs for ~2&times; higher Tensor Core throughput.
+
+---
+
+## 2. Model Compression: Making Models Smaller & Faster
+
+1. **Post-Training Quantization (`PTQ`):** Converts already-trained FP16 weights to **INT8** or **INT4** (`AWQ`, `GPTQ`, `GGUF`) using a tiny calibration set—4&times; less VRAM and up to 4&times; faster decode with ~98–99% retained quality.
+2. **Quantization-Aware Training (`QAT`):** Simulates rounding noise *during* training/fine-tuning so weights adapt to ultra-low precision (`INT4` / `1.58-bit`) with minimal accuracy loss.
+3. **Pruning:** Zeroes out individual near-zero weights (**unstructured**, hard to accelerate without 2:4 sparse hardware) or drops entire attention heads/neurons (**structured**, directly shrinks matrix dimensions).
+4. **Knowledge Distillation:** Trains a compact **Student** model (e.g., 8B) to match the soft logit probability distributions and reasoning traces of a giant **Teacher** model (e.g., 405B).
+
+---
+
+## 3. High-Throughput Serving & Hardware Fundamentals
+
+### GPU Memory Hierarchy, CUDA Kernels & TPUs
+- **GPU Hierarchy:** **Registers & On-Chip SRAM** (~20 TB/s bandwidth, tiny megabytes) vs. **HBM VRAM** (~3.3 TB/s on H100, 80 GB). Writing fused **CUDA / Triton kernels** (like FlashAttention) avoids slow round-trips to HBM!
+- **TPUs (Tensor Processing Units):** Google's custom ASICs built around massive **Systolic Arrays** that stream matrix multiplies continuously without intermediate register traffic—coupled via high-speed ICI interconnects for massive pod scaling.
+
+### Serving Optimizations (Prefill vs. Decode)
+- **Continuous Batching:** Instead of waiting for the longest user response in a batch to finish before starting new requests, inserts new requests the instant any slot emits `EOS`—boosting GPU utilization 3–10&times;.
+- **PagedAttention (`vLLM`):** Manages KV-Cache memory in non-contiguous fixed-size pages just like an OS virtual memory manager, eliminating ~60–80% memory fragmentation waste.
+- **Speculative Decoding:** Uses a tiny fast **Draft Model** to guess the next 4–5 tokens quickly, then verifies all 5 in **one parallel forward pass** of the big target model—achieving 2–3&times; faster generation with **mathematically identical output distribution!**
+- **Compiled Runtimes (`ONNX Runtime`, `TensorRT-LLM`):** Fuse operators, optimize memory layouts, and compile static execution graphs for maximum tokens/second in production.
+
+<KeyTakeaway title="Prefill vs. Decode Bottlenecks">
+  <strong>Prefill</strong> (reading long prompts) is <strong>compute-bound</strong>; <strong>Decode</strong> (streaming words one by one) is <strong>memory-bandwidth-bound</strong>—which is why INT4 quantization, GQA, PagedAttention, and Speculative Decoding yield massive speedups.
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: GPU VRAM & KV-Cache Estimator in Python
+
+Calculate exact GPU VRAM needed for weights and KV cache across FP16, INT8, and INT4 precisions at 32K context!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-15-vram"
+  title="Lab 15: Distributed Weight & KV-Cache VRAM Estimator"
+  description="Computes weight + KV-cache memory across precisions for an 8B GQA Transformer."
+  initialCode={`params_b = 8.0
+n_layers = 32
+n_kv_heads = 8
+d_head = 128
+
+def estimate_vram_gb(weight_bits: int, context_len: int, batch_size: int = 8) -> tuple[float, float]:
+    weights_gb = (params_b * 1e9 * (weight_bits / 8)) / 1e9
+    kv_bytes_per_token = 2 * n_layers * n_kv_heads * d_head * 2  # FP16 KV cache
+    kv_gb = (kv_bytes_per_token * context_len * batch_size) / 1e9
+    return weights_gb, kv_gb
+
+print("=== 8B Model Serving VRAM (32K Context, Batch=8) ===")
+for bits in [16, 8, 4]:
+    w_gb, kv_gb = estimate_vram_gb(bits, context_len=32768, batch_size=8)
+    print(f"  {bits:>2}-bit weights -> Weights: {w_gb:5.2f} GB | KV Cache: {kv_gb:5.2f} GB | Total: {w_gb + kv_gb:5.2f} GB")`}
+/>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-15-sys-quiz"
+  question="How does Speculative Decoding speed up LLM text generation without sacrificing output quality?"
+  options={[
+    "It skips softmax and picks random vocabulary tokens",
+    "A fast draft model proposes several candidate tokens which the larger target model verifies simultaneously in one parallel pass",
+    "It reduces context window length to 128 tokens",
+    "It permanently deletes 50% of the Transformer layers"
+  ]}
+  correctIndex={1}
+  explanation="Because checking 5 candidate tokens in parallel takes nearly the same latency as generating 1 token on memory-bound GPUs, Speculative Decoding accelerates decoding 2-3x while preserving the target model's exact distribution."
+/>

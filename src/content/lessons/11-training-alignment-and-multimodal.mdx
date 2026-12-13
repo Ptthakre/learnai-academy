@@ -1,0 +1,114 @@
+---
+title: "Post-Training, PEFT, Reasoning & Multimodal Generation"
+moduleNumber: 11
+phase: "Stage 4: Modern Frontier AI (LLMs, Multimodal & RL)"
+durationMinutes: 35
+description: "Follow how foundation models are aligned and adapted—SFT, RLHF, DPO, GRPO, LoRA/QLoRA/DoRA, Chain/Tree-of-Thoughts, PRMs, Constrained Decoding—and explore GANs, Diffusion, Flow Matching, VLMs, Whisper & Audio/Video synthesis."
+keyOutcomes:
+  - "Compare SFT, RLHF (PPO), DPO, and GRPO (Group Relative Policy Optimization)"
+  - "Understand Parameter-Efficient Fine-Tuning: LoRA, QLoRA, DoRA, Prefix Tuning & Adapters"
+  - "Apply Reasoning & Test-Time Compute (CoT, ToT, PRMs, Constrained JSON Decoding)"
+  - "Understand GANs, Diffusion (DDPM, Latent Diffusion, Flow Matching), VLMs & Whisper"
+tags: ["sft", "rlhf", "dpo", "grpo", "dora", "diffusion", "flow-matching", "vlm", "whisper"]
+hasPythonLab: true
+publishedAt: "2026-01-24"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Post-Training & Alignment: Turning Base Models Into Assistants
+
+Pretraining on trillions of tokens yields a raw **Base Model** that completes documents rather than obeying instructions. Aligning it involves:
+
+1. **Supervised Fine-Tuning (SFT):** Trains on curated `(System, User, Assistant)` conversations so the model learns formatting, refusal boundaries, and instruction adherence.
+2. **RLHF (Reinforcement Learning from Human Feedback):** Trains a **Reward Model** on human preference pairs (`Chosen > Rejected`), then optimizes the LLM with **PPO** plus a KL-divergence leash so it doesn't drift into reward-hacking gibberish.
+3. **DPO (Direct Preference Optimization):** Eliminates the separate Reward Model altogether—optimizing preference pairs directly via a simple classification objective.
+4. **GRPO (Group Relative Policy Optimization):** Samples a *group* of candidate solutions per prompt (e.g., 8 math/code attempts), scores them with deterministic verifiers, and reinforces answers scoring above the group average—eliminating the bulky Critic network in PPO (powering DeepSeek-R1!).
+
+---
+
+## 2. Parameter-Efficient Fine-Tuning (PEFT)
+
+Instead of updating all billions of parameters during adaptation:
+
+- **Adapters & Prefix Tuning:** Insert tiny trainable bottleneck modules between layers (**Adapters**) or prepend learnable virtual soft-token vectors (**Prefix Tuning**) while freezing base weights.
+- **LoRA (Low-Rank Adaptation):** Freezes $W_0$ and learns low-rank update $\Delta W = \frac{\alpha}{r} B A$ ($r \ll d$), cutting trainable parameters by **99%+** with zero extra inference latency once merged ($W' = W_0 + \Delta W$).
+- **QLoRA:** Quantizes frozen base weights $W_0$ to **4-bit NormalFloat (NF4)** with double quantization, allowing 70B models to fine-tune on a single 48GB GPU.
+- **DoRA (Weight-Decomposed LoRA):** Splits weights into **Magnitude** and **Direction** ($W = m \frac{V}{\|V\|}$) and applies LoRA only to direction updates—closing the accuracy gap with full fine-tuning.
+
+---
+
+## 3. Reasoning, Test-Time Compute & Constrained Decoding
+
+- **Chain-of-Thought (CoT):** Emitting intermediate reasoning tokens gives the model extra computation steps before committing to an answer.
+- **Tree-of-Thoughts (ToT):** Branches out multiple candidate reasoning paths and evaluates/backtracks via BFS/DFS lookahead.
+- **Process Reward Models (PRMs) & Inference-Time Scaling:** Unlike Outcome Reward Models (which only grade the final answer), **PRMs score every intermediate reasoning step**—guiding test-time search so spending 10&times; more thinking tokens yields dramatically higher accuracy on hard math and coding.
+- **Structured / Constrained Decoding:** Masks out invalid vocabulary tokens at every decoding step using a finite-state machine or JSON-schema grammar—**guaranteeing 100% valid JSON, regex, or SQL syntax**!
+
+---
+
+## 4. Multimodal Generation: Vision, Audio & Video
+
+Generative AI extends far beyond text:
+
+- **GANs (Generative Adversarial Networks):** Pit a **Generator** (forger) against a **Discriminator** (detective) in a minimax game; fast single-step generation, though notoriously tricky to stabilize (**mode collapse**).
+- **Diffusion Models (`DDPM`) & Latent Diffusion:** Learn to **iteratively denoise** pure Gaussian noise $\mathcal{N}(0, I)$ into crisp images across 20–50 steps. **Latent Diffusion** (Stable Diffusion) compresses images into a compact **VAE latent space** first—making generation ~50&times; faster!
+- **Flow Matching:** Learns straight-line velocity vector fields connecting noise directly to data distributions, enabling high-fidelity images/video in far fewer sampling steps than curved DDPM paths.
+- **Vision-Language Models (VLMs):** Connect a **Vision Transformer (ViT)** image encoder into an LLM decoder via a projection bridge (LLaVA, Gemini, GPT-4o), enabling visual reasoning over charts, UI screenshots, and diagrams.
+- **Speech & Audio/Video Synthesis:** **Whisper** uses an Encoder–Decoder Transformer trained on 680k hours of multilingual audio for robust speech-to-text; **Neural Audio Codecs** and **Spatiotemporal Video Diffusion Transformers (DiT)** tokenize and synthesize high-fidelity speech, music, and video.
+
+<KeyTakeaway title="The Convergence of Modalities">
+  Whether generating text, images, audio, or video, modern frontier models increasingly share the same core Transformer + Tokenization/Latent Diffusion backbone—differing mostly in how inputs are patched into tokens and denoised or decoded.
+</KeyTakeaway>
+
+---
+
+## 5. Hands-On Lab: Cross-Entropy Loss, Perplexity & Temperature Sampling
+
+Experiment with how Cross-Entropy loss, Perplexity ($\exp(\text{Loss})$), and Temperature scaling behave during LLM decoding!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-11-perplexity"
+  title="Lab 11: Perplexity & Temperature Decoding (NumPy)"
+  description="Computes Cross-Entropy loss, Perplexity, and probability shifts across temperatures."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+vocab = ["Paris", "Lyon", "London", "banana", "the"]
+logits = np.array([5.2, 2.1, 1.4, -2.0, 0.3])
+
+def softmax_temp(z, temp=1.0):
+    scaled = z / temp
+    e = np.exp(scaled - np.max(scaled))
+    return e / np.sum(e)
+
+for temp in [0.2, 1.0, 2.0]:
+    probs = softmax_temp(logits, temp=temp)
+    true_prob = probs[0]  # "Paris"
+    ce_loss = -np.log(true_prob)
+    perplexity = np.exp(ce_loss)
+    dist = " | ".join(f"{w}:{p:.2f}" for w, p in zip(vocab, probs))
+    print(f"Temp={temp:<3} -> Loss={ce_loss:.4f} | Perplexity={perplexity:.2f}")
+    print(f"           {dist}")`}
+/>
+
+---
+
+## 6. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-11-multimodal-quiz"
+  question="Why do Latent Diffusion models (like Stable Diffusion) compress images using a VAE before running the denoising diffusion steps?"
+  options={[
+    "VAEs convert PNGs into Python source code",
+    "Running diffusion inside a much smaller compressed latent space slashes compute and VRAM requirements dramatically while keeping visual fidelity",
+    "Diffusion models cannot generate RGB color channels directly",
+    "VAEs perform BM25 keyword search on pixel values"
+  ]}
+  correctIndex={1}
+  explanation="Denoising millions of raw pixels across 50 steps is prohibitively slow. A VAE compresses images (e.g. 512x512x3 -> 64x64x4) into a compact latent space where diffusion runs orders of magnitude faster."
+/>

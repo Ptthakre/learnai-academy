@@ -1,0 +1,117 @@
+---
+title: "MLOps, LLMOps, Monitoring & Evaluation"
+moduleNumber: 16
+phase: "Stage 5: Production Systems, Optimization & Governance"
+durationMinutes: 30
+description: "Operate AI reliably in production: experiment tracking (MLflow, W&B), DVC, Feature Stores, CI/CD/CT pipelines, Docker/Kubernetes, Data/Concept Drift, LLM-as-a-Judge, Guardrails & Observability Tracing."
+keyOutcomes:
+  - "Manage model lifecycles with MLflow, Weights & Biases, DVC & Feature Stores"
+  - "Build CI/CD/CT pipelines packaged cleanly with Docker & Kubernetes"
+  - "Detect Data Drift vs. Concept Drift before silent accuracy decay hits users"
+  - "Evaluate & monitor LLMs with Golden Suites, LLM-as-a-Judge, Guardrails & Tracing"
+tags: ["mlops", "llmops", "mlflow", "wandb", "dvc", "feature-store", "data-drift", "llm-as-a-judge", "observability"]
+hasPythonLab: true
+publishedAt: "2026-02-09"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Lifecycle Management: MLOps & LLMOps Infrastructure
+
+Shipping a notebook model once is easy; keeping AI systems reproducible, auditable, and up to date over years requires **MLOps**:
+
+- **Experiment Tracking (`MLflow`, `Weights & Biases`):** Logs every training run's hyperparameters, git commit, loss curves, eval metrics, and system GPU telemetry so no winning experiment is ever lost.
+- **Data & Model Versioning (`DVC`):** Tracks multi-GB datasets and model checkpoints alongside Git commits via lightweight pointer files pointing to S3/GCS/R2 storage.
+- **Feature Stores (`Feast`, `Tecton`):** Centralizes feature definitions so **offline batch training** and **online millisecond serving** compute the exact same feature values—eliminating **training-serving skew**!
+- **CI / CD / CT Pipelines:** Beyond Continuous Integration (tests) and Continuous Delivery (deployments), AI adds **Continuous Training (`CT`)**—automated retraining triggered by schedules, new labeled feedback, or drift alerts.
+- **Containerization & Orchestration (`Docker`, `Kubernetes`):** Packages exact Python, CUDA, and library versions into reproducible containers scaled across GPU node pools with autoscaling and canary rollouts.
+
+---
+
+## 2. Monitoring Production Decay: Data Drift vs. Concept Drift
+
+Models decay silently after launch as the real world shifts:
+
+1. **Data Drift (Covariate Shift — $P(X)$ changes):** Input distributions shift—for example, inflation pushes average loan amounts higher, or a website redesign changes user click patterns—even though the underlying relationship $P(Y \mid X)$ hasn't changed. Caught early via **PSI (Population Stability Index)** or KS tests!
+2. **Concept Drift ($P(Y \mid X)$ changes):** The *meaning* of inputs changes—e.g., fraudsters invent a brand-new scam pattern, or remote work suddenly changes what `"high commute risk"` means. Requires fresh ground-truth labels and retraining / RAG updates.
+
+---
+
+## 3. LLMOps Evaluation, Guardrails & Observability Tracing
+
+Because LLM outputs are open-ended natural language, **"vibe checks"** fail silently whenever you tweak a prompt or swap models:
+
+- **3-Layer Eval Pipeline:**
+  1. **Deterministic Assertions:** Schema validation (JSON/Pydantic), regex checks, latency SLAs, banned-word filters.
+  2. **Golden Datasets (50–500 cases):** Versioned prompt + expected facts test suites run in CI on every prompt change.
+  3. **LLM-as-a-Judge & RAG Triad:** Grades **Faithfulness** (grounded in retrieved context—catching hallucinations), **Context Precision**, and **Answer Relevance** using explicit 1–5 rubrics.
+- **Deterministic Guardrails:** Fast input/output filters blocking PII leaks, off-topic abuse, or malformed tool calls before responses reach users.
+- **Observability Tracing (OpenTelemetry / Langfuse / Arize Phoenix):** Records nested **spans** for every user request (`Prompt -> Embed -> Vector Search -> Rerank -> LLM Call -> Tool Call -> Output`) with token counts, cost, and latency per step so engineers can debug failures instantly.
+
+<KeyTakeaway title="Evals Are the Unit Tests of AI">
+  Never swap a model, adjust a chunk size, or rewrite a system prompt blindly. Run your <strong>Golden Eval Suite</strong> and inspect span traces so regressions are caught before users see them.
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: Data Drift Detector (PSI) & Automated Eval Suite
+
+Run a **Population Stability Index (PSI)** drift detector and an automated **JSON + Faithfulness Eval Scorer** in Python!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-16-eval-drift"
+  title="Lab 16: PSI Data Drift Detector & Automated LLM Eval"
+  description="Detects input feature drift via PSI and validates LLM JSON outputs against retrieved facts."
+  packages={["numpy"]}
+  initialCode={`import json
+import numpy as np
+
+# 1. Population Stability Index (PSI) for Data Drift Monitoring
+# PSI < 0.1: No drift | 0.1-0.25: Moderate | > 0.25: Significant drift!
+baseline_dist = np.array([0.40, 0.35, 0.20, 0.05])   # Training input bucket shares
+live_dist     = np.array([0.15, 0.30, 0.35, 0.20])   # Production shifted upward!
+
+psi = float(np.sum((live_dist - baseline_dist) * np.log(live_dist / baseline_dist)))
+status = "ALERT: Significant Drift" if psi > 0.25 else ("Monitor" if psi > 0.1 else "Healthy")
+print(f"=== 1. Data Drift Check ===\\n  PSI = {psi:.4f} -> {status}")
+
+# 2. Automated LLM Output Evaluator (Schema + Faithfulness)
+retrieved_context = "Enterprise plan includes 99.95% uptime SLA and 24/7 phone support."
+test_outputs = [
+    '{"sla": "99.95%", "support": "24/7 phone"}',
+    '{"sla": "100%", "support": "email only"}',
+    'invalid json output',
+]
+
+print("\\n=== 2. Automated Eval Suite ===")
+for i, raw in enumerate(test_outputs, start=1):
+    try:
+        parsed = json.loads(raw)
+        ok_schema = "sla" in parsed and "support" in parsed
+        faithful = parsed.get("sla") in retrieved_context and parsed.get("support") in retrieved_context
+        verdict = "PASS" if (ok_schema and faithful) else "FAIL (Hallucination)"
+    except json.JSONDecodeError:
+        verdict = "FAIL (Invalid JSON)"
+    print(f"  Case #{i}: {verdict}")`}
+/>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-16-mlops-quiz"
+  question="What is the primary purpose of a Feature Store in production Machine Learning systems?"
+  options={[
+    "To store GPU driver binaries",
+    "To guarantee identical feature computation between offline model training and real-time online serving, preventing training-serving skew",
+    "To replace Git version control for source code",
+    "To quantize 16-bit weights to 4-bit"
+  ]}
+  correctIndex={1}
+  explanation="When training pipelines (SQL/Spark) and online APIs (Python/Redis) compute features with separate code, subtle mismatches cause training-serving skew. A Feature Store unifies both."
+/>

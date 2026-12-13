@@ -1,0 +1,122 @@
+---
+title: "AI Safety, Interpretability, Security & Governance"
+moduleNumber: 17
+phase: "Stage 5: Production Systems, Optimization & Governance"
+durationMinutes: 35
+description: "Build trustworthy, compliant AI: Mechanistic Interpretability (SAEs, circuit tracing), Scalable Oversight, Constitutional AI, Adversarial Security (Prompt Injection, Poisoning, Differential Privacy), Fairness, SHAP/LIME & EU AI Act / NIST AI RMF."
+keyOutcomes:
+  - "Understand Mechanistic Interpretability (Sparse Autoencoders, Circuit Tracing), Scalable Oversight & Constitutional AI"
+  - "Defend against Prompt Injection, Jailbreaking, Data Poisoning, Model Inversion & Membership Inference"
+  - "Apply Differential Privacy, SHAP/LIME Explainability & Algorithmic Fairness Auditing"
+  - "Navigate IP/Copyright Compliance, the EU AI Act & NIST AI RMF"
+tags: ["ai-safety", "mechanistic-interpretability", "prompt-injection", "differential-privacy", "shap", "lime", "eu-ai-act", "nist-ai-rmf"]
+hasPythonLab: true
+publishedAt: "2026-02-11"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Alignment & Mechanistic Interpretability
+
+How do we make sure ultra-capable models remain honest, controllable, and understandable from the inside out?
+
+- **Mechanistic Interpretability:** Reverse-engineers neural networks down to human-understandable internal algorithms rather than treating them as black boxes:
+  - **Superposition & Sparse Autoencoders (`SAEs`):** Individual neurons often fire for *multiple unrelated concepts* (**polysemanticity**). Training an overcomplete **Sparse Autoencoder** on hidden activations decomposes them into crisp, monosemantic **concept features** (e.g., `"Golden Gate Bridge"`, `"SQL injection bug"`, `"sycophancy"`).
+  - **Circuit Tracing:** Maps exact causal pathways across attention heads and MLP features responsible for behaviors like indirect object identification or multi-step reasoning.
+- **Scalable Oversight:** As AI tackles tasks too complex for humans to verify rapidly (e.g., auditing 10,000-line codebases), uses **AI-assisted debate, critique, and decomposition** so human supervisors can still spot subtle errors reliably.
+- **Constitutional AI:** Trains models to critique and revise their own outputs against an explicit written **Constitution of ethical & safety principles** (RL from AI Feedback / RLAIF), scaling harmlessness alongside helpfulness.
+
+---
+
+## 2. Adversarial AI Security & Privacy
+
+Production AI faces specialized attacks beyond standard web security:
+
+- **Prompt Injection (Direct & Indirect):** Attackers hijack instructions via user chat (*Direct*) or hidden payloads embedded inside scraped web pages, PDFs, or emails (*Indirect*). **Defense:** Strict privilege separation, untrusted-data isolation, and human approval before sensitive tool calls.
+- **Jailbreaking:** Adversarial phrasing, role-play, or encoding tricks designed to bypass refusal alignment.
+- **Data Poisoning:** Injecting malicious examples or backdoor triggers into public web scrapes or fine-tuning corpora so the model misbehaves on a secret trigger phrase.
+- **Model Inversion & Membership Inference Attacks:** Querying a model repeatedly to reconstruct sensitive training images/text (**Model Inversion**) or determine whether a specific person's record was inside the private training set (**Membership Inference**).
+- **Differential Privacy (`DP-SGD`):** Adds calibrated mathematical noise ($\epsilon, \delta$ privacy budget) to gradients during training or query outputs—provably guaranteeing that adding or removing any single individual's data barely changes the model's outputs!
+
+---
+
+## 3. Fairness, Explainability & Global Governance
+
+### Fairness & Explainability
+- **Algorithmic Fairness & Bias Auditing:** Historical data often encodes societal bias. Teams audit metrics across demographic groups—such as **Disparate Impact Ratio** (80% / four-fifths rule: $\frac{P(\text{Approved} \mid \text{Group B})}{P(\text{Approved} \mid \text{Group A})} \ge 0.80$) and **Equalized Odds** (matching TPR/FPR across groups).
+- **Local & Global Explainability (`SHAP`, `LIME`):**
+  - **LIME:** Perturbs inputs around one single prediction and fits a tiny interpretable linear surrogate locally.
+  - **SHAP (Shapley Additive exPlanations):** Uses cooperative game theory to assign every feature its exact fair marginal contribution to a prediction—gold standard for regulated credit, insurance, and healthcare models!
+
+### Compliance & Regulatory Frameworks
+- **IP & Copyright Compliance:** Filtering licensed/opted-out training data, attribution provenance, and output similarity guardrails.
+- **EU AI Act (Risk-Based Regulation):** Classifies AI into four tiers: **Unacceptable Risk** (banned: social scoring), **High Risk** (strict audits, transparency, human oversight: hiring, credit, medical), **Limited Risk** (transparency/disclosure for chatbots & deepfakes), and **Minimal Risk**.
+- **NIST AI Risk Management Framework (AI RMF):** Voluntary US/global governance lifecycle organized around four continuous functions: **Govern &rarr; Map &rarr; Measure &rarr; Manage**.
+
+<KeyTakeaway title="Trustworthy AI Is Engineered, Not Bolted On">
+  Combining <strong>Differential Privacy</strong>, <strong>Prompt-Injection Isolation</strong>, <strong>SHAP Explainability</strong>, <strong>Bias Auditing</strong>, and <strong>NIST AI RMF / EU AI Act governance</strong> turns fragile AI demos into safe, auditable enterprise systems.
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: Bias Disparate Impact Auditor & Differential Privacy Noise
+
+Audit a simulated hiring classifier for the **80% Disparate Impact rule**, then apply **Laplace Differential Privacy** to protect individual user counts!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-17-safety-gov"
+  title="Lab 17: Fairness Disparate Impact Audit & Differential Privacy"
+  description="Checks the 4/5ths fairness threshold and demonstrates epsilon-differential privacy."
+  initialCode={`import random
+import math
+
+random.seed(17)
+
+# 1. Algorithmic Fairness Audit (Disparate Impact / Four-Fifths Rule)
+group_a_decisions = [1, 1, 1, 0, 1, 1, 0, 1, 1, 0]  # 70% approval rate
+group_b_decisions = [1, 0, 0, 1, 0, 0, 1, 0, 1, 0]  # 40% approval rate
+
+rate_a = sum(group_a_decisions) / len(group_a_decisions)
+rate_b = sum(group_b_decisions) / len(group_b_decisions)
+disparate_impact = rate_b / rate_a
+
+print("=== 1. Fairness & Bias Audit ===")
+print(f"  Group A Approval Rate : {rate_a * 100:.1f}%")
+print(f"  Group B Approval Rate : {rate_b * 100:.1f}%")
+print(f"  Disparate Impact Ratio: {disparate_impact:.2f} (Threshold >= 0.80)")
+print("  Audit Result:", "PASS" if disparate_impact >= 0.80 else "FLAGGED: Investigate model bias!")
+
+# 2. Differential Privacy (Laplace Mechanism for sensitive count query)
+true_patient_count = 142
+sensitivity = 1.0  # Adding/removing 1 person changes count by at most 1
+
+def laplace_noise(scale: float) -> float:
+    u = random.random() - 0.5
+    return -scale * (1 if u >= 0 else -1) * math.log(1 - 2 * abs(u))
+
+print("\\n=== 2. Differential Privacy Count Release ===")
+for epsilon in [0.1, 1.0, 5.0]:  # Smaller epsilon = stronger privacy, more noise
+    noisy_count = true_patient_count + laplace_noise(sensitivity / epsilon)
+    print(f"  epsilon={epsilon:<3} -> True={true_patient_count} | Private Release={noisy_count:.1f}")`}
+/>
+
+---
+
+## 5. Final Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-17-safety-quiz"
+  question="In Mechanistic Interpretability, why do researchers train Sparse Autoencoders (SAEs) on a Transformer's internal hidden activations?"
+  options={[
+    "To quantize model weights to 4 bits for faster serving",
+    "To disentangle polysemantic 'superposition' neurons into sparse, human-interpretable monosemantic concept features",
+    "To scrape more training data from the web",
+    "To bypass the EU AI Act risk requirements"
+  ]}
+  correctIndex={1}
+  explanation="Single neurons in LLMs frequently pack many unrelated concepts together (superposition). Sparse Autoencoders project activations into a wider sparse dictionary where individual features correspond cleanly to recognizable concepts."
+/>

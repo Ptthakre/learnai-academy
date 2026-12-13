@@ -1,0 +1,152 @@
+---
+title: "Mathematics for AI: Linear Algebra, Calculus, Probability & Info Theory"
+moduleNumber: 3
+phase: "Stage 1: Mathematical & Programming Foundations"
+durationMinutes: 35
+description: "Build rock-solid intuition and formulas for the four mathematical pillars behind every AI model: Linear Algebra (tensors, SVD, eigenvalues), Calculus (gradients, Jacobians, Hessians, Lagrange), Probability, and Information Theory."
+keyOutcomes:
+  - "Master vectors, matrices, tensors, orthogonality, eigenvalues & SVD"
+  - "Connect derivatives, gradients, Jacobians, Hessians & Lagrange multipliers to optimization"
+  - "Apply Bayes' Theorem, key probability distributions & Central Limit Theorem"
+  - "Compute MLE, MAP, Entropy, Cross-Entropy & KL Divergence in Python"
+tags: ["linear-algebra", "svd", "calculus", "bayes-theorem", "kl-divergence", "mle-map"]
+hasPythonLab: true
+publishedAt: "2026-01-08"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Linear Algebra: The Language of Data & Weights
+
+In AI, every piece of information—pixels, word embeddings, neural weights—is represented as arrays of numbers:
+
+- **Scalar ($s \in \mathbb{R}$):** A single number (e.g., learning rate `0.001`).
+- **Vector ($\mathbf{v} \in \mathbb{R}^n$):** A 1D array representing a point or direction in space.
+- **Matrix ($A \in \mathbb{R}^{m \times n}$):** A 2D grid transforming vectors from $\mathbb{R}^n$ to $\mathbb{R}^m$.
+- **Tensor:** An $N$-dimensional generalization (e.g., a batch of RGB images has shape `(batch, height, width, 3)`).
+
+### Core Operations & Properties
+- **Dot Product ($\mathbf{a} \cdot \mathbf{b} = \sum_i a_i b_i = \|\mathbf{a}\|\|\mathbf{b}\|\cos\theta$):** Measures alignment between two vectors. If $\mathbf{a} \cdot \mathbf{b} = 0$, they are **orthogonal** (perpendicular / independent directions).
+- **Matrix Multiplication ($C = AB$):** Composes linear transformations—every Transformer and MLP layer is built on $XW$.
+- **Transpose ($A^T$):** Flips rows and columns.
+- **Determinant ($\det(A)$) & Inverse ($A^{-1}$):** The determinant measures how much a square matrix stretches or squashes volume; if $\det(A) \neq 0$, an inverse $A^{-1}$ exists such that $AA^{-1} = I$.
+- **Vector Spaces & Basis:** A collection of vectors closed under addition and scaling; the **rank** is the number of truly independent dimensions.
+
+### Eigenvalues, Eigenvectors & Singular Value Decomposition (SVD)
+- **Eigenvectors & Eigenvalues ($A\mathbf{v} = \lambda \mathbf{v}$):** Special directions $\mathbf{v}$ that a square matrix $A$ only stretches by scalar $\lambda$ without rotating. Crucial for **PCA**, spectral clustering, and analyzing gradient stability!
+- **SVD ($A = U \Sigma V^T$):** Works on *any* rectangular matrix $A$, factoring it into orthogonal rotations ($U, V^T$) and non-negative singular values ($\Sigma$). Powers **LoRA low-rank matrix intuition**, recommender systems, and data compression.
+
+---
+
+## 2. Calculus & Optimization: How Models Learn
+
+- **Derivative & Partial Derivative ($\frac{\partial f}{\partial w_i}$):** Measures how fast output $f$ changes when nudging one variable $w_i$ while holding others fixed.
+- **Gradient ($\nabla f$):** The vector of all partial derivatives pointing in the direction of **steepest ascent**; moving along $-\nabla f$ minimizes loss.
+- **Chain Rule:** Computes derivatives of composed functions ($\frac{dz}{dx} = \frac{dz}{dy}\frac{dy}{dx}$)—the exact engine of **Backpropagation**.
+- **Jacobian Matrix ($J$):** Matrix of all first-order partial derivatives for vector-valued functions $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$.
+- **Hessian Matrix ($H$):** Square matrix of all *second-order* partial derivatives ($\frac{\partial^2 f}{\partial x_i \partial x_j}$), describing local **curvature** (used in Newton's method and saddle-point analysis).
+- **Taylor Series:** Approximates smooth functions locally via derivatives: $f(x + \Delta) \approx f(x) + \nabla f(x)^T \Delta + \frac{1}{2}\Delta^T H \Delta$.
+- **Convex vs. Non-Convex Optimization:** Convex loss bowls (Linear/Logistic Regression, SVMs) have a **single global minimum**; deep neural networks have rugged **non-convex** landscapes filled with saddle points and local minima.
+- **Lagrange Multipliers:** Solves constrained optimization ($\min f(x)$ subject to $g(x) = 0$) by converting constraints into $\mathcal{L}(x, \lambda) = f(x) + \lambda g(x)$ (central to SVMs and RL trust-region bounds).
+
+---
+
+## 3. Probability Theory: Reasoning Under Uncertainty
+
+- **Sample Space & Conditional Probability:** $P(A \mid B) = \frac{P(A \cap B)}{P(B)}$ measures the probability of $A$ given $B$ occurred.
+- **Bayes’ Theorem:** Updates prior beliefs with new evidence:
+  $$P(H \mid E) = \frac{P(E \mid H) \, P(H)}{P(E)}$$
+- **Essential Probability Distributions:**
+  - **Bernoulli:** Single coin flip ($p \in [0,1]$) — binary classification outputs.
+  - **Binomial:** Number of successes in $n$ independent Bernoulli trials.
+  - **Uniform:** Equal probability across interval $[a, b]$ — random weight initialization.
+  - **Gaussian (Normal) $\mathcal{N}(\mu, \sigma^2)$:** Bell curve parameterized by mean $\mu$ and variance $\sigma^2$ — noise, diffusion latents, feature normalization.
+  - **Poisson:** Count of rare events arriving in fixed time/space.
+  - **Exponential:** Time waiting between Poisson events.
+- **Expectation ($\mathbb{E}[X]$), Variance ($\text{Var}(X)$) & Covariance ($\text{Cov}(X, Y)$):** Measure average outcome, spread, and joint linear co-movement between variables.
+- **Central Limit Theorem (CLT):** The average of many independent random samples approaches a **Gaussian distribution** regardless of the original data's shape—justifying confidence intervals and mini-batch gradient estimates!
+
+---
+
+## 4. Statistics & Information Theory
+
+### Hypothesis Testing & Parameter Estimation
+- **Descriptive Statistics:** Mean, median, quartiles, standard deviation, and skewness.
+- **Hypothesis Testing:** Compute a **$p$-value** (probability of seeing data at least as extreme if the Null Hypothesis $H_0$ were true), **confidence intervals**, and run controlled **A/B tests** to validate model improvements in production.
+- **MLE (Maximum Likelihood Estimation):** Picks parameters $\theta$ maximizing data probability $\arg\max_\theta P(D \mid \theta)$ (equivalent to minimizing Cross-Entropy / MSE!).
+- **MAP (Maximum A Posteriori):** Adds a prior belief $\arg\max_\theta P(D \mid \theta)P(\theta)$ — mathematically equivalent to adding **$L_2$ / $L_1$ regularization**!
+
+### Information Theory
+- **Shannon Entropy $H(P)$:** Minimum average bits needed to encode events from distribution $P$:
+  $$H(P) = -\sum_{x} P(x) \log_2 P(x)$$
+- **Cross-Entropy $H(P, Q)$:** Average bits wasted when coding true events $P$ using predicted distribution $Q$: $-\sum_x P(x)\log Q(x)$.
+- **Kullback–Leibler (KL) Divergence:** Extra surprise/bits lost when approximating true $P$ with $Q$ (used constantly in **VAEs**, **RLHF/PPO**, and **knowledge distillation**!):
+  $$D_{\text{KL}}(P \parallel Q) = \sum_{x} P(x) \log \frac{P(x)}{Q(x)} = H(P, Q) - H(P) \ge 0$$
+
+<KeyTakeaway title="Everything Connects">
+  Minimizing <strong>Cross-Entropy</strong> in neural networks is mathematically identical to <strong>Maximum Likelihood Estimation (MLE)</strong> and minimizing <strong>KL Divergence</strong> from the true data distribution.
+</KeyTakeaway>
+
+---
+
+## 5. Hands-On Lab: SVD Compression, Bayes & KL Divergence in NumPy
+
+Run three foundational AI math operations locally in Python: low-rank SVD approximation, Bayesian medical diagnosis update, and KL Divergence between two probability distributions.
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-03-math-ai"
+  title="Lab 03: SVD, Bayes' Theorem & KL Divergence (NumPy)"
+  description="Demonstrates matrix rank approximation, posterior probability updates, and information theory."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+# 1. Singular Value Decomposition (SVD) & Rank-1 Approximation
+A = np.array([
+    [3.0, 2.0, 2.0],
+    [2.0, 3.0, -2.0],
+])
+U, S, Vt = np.linalg.svd(A, full_matrices=False)
+A_rank1 = S[0] * np.outer(U[:, 0], Vt[0, :])
+print("=== 1. SVD ===")
+print("Singular values:", np.round(S, 3))
+print("Rank-1 approximation error (Frobenius):", round(np.linalg.norm(A - A_rank1), 3))
+
+# 2. Bayes' Theorem: Rare disease test (1% prevalence, 95% sensitivity, 5% false positive)
+p_disease = 0.01
+p_pos_given_disease = 0.95
+p_pos_given_healthy = 0.05
+p_pos = p_pos_given_disease * p_disease + p_pos_given_healthy * (1 - p_disease)
+posterior = (p_pos_given_disease * p_disease) / p_pos
+print(f"\\n=== 2. Bayes' Theorem ===")
+print(f"P(Disease | Positive Test) = {posterior * 100:.2f}% (prior was only 1%!)")
+
+# 3. Entropy, Cross-Entropy & KL Divergence
+P = np.array([0.70, 0.20, 0.10])   # True distribution
+Q = np.array([0.50, 0.35, 0.15])   # Model prediction
+entropy_P = -np.sum(P * np.log(P))
+cross_entropy = -np.sum(P * np.log(Q))
+kl_div = np.sum(P * np.log(P / Q))
+print(f"\\n=== 3. Information Theory (nats) ===")
+print(f"H(P) = {entropy_P:.4f} | H(P,Q) = {cross_entropy:.4f} | KL(P||Q) = {kl_div:.4f}")`}
+/>
+
+---
+
+## 6. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-03-math-quiz"
+  question="In RLHF and Variational Autoencoders (VAEs), engineers frequently add a KL Divergence penalty D_KL(P || Q) to the loss function. What does KL Divergence measure?"
+  options={[
+    "The determinant of the weight matrix",
+    "How much one probability distribution Q diverges from a reference distribution P (always >= 0, equal to 0 iff P == Q)",
+    "The number of layers in a neural network",
+    "The Euclidean distance between two strings"
+  ]}
+  correctIndex={1}
+  explanation="KL Divergence measures the extra information lost when distribution Q approximates reference distribution P. It equals zero only when both distributions match identically."
+/>

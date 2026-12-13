@@ -1,0 +1,106 @@
+---
+title: "Embeddings, Semantic Space & Vector Databases"
+moduleNumber: 12
+phase: "Stage 4: Modern Frontier AI (LLMs, Multimodal & RL)"
+durationMinutes: 25
+description: "Learn how AI represents meaning as geometric coordinates, compare dense vs. sparse embeddings and similarity metrics, master chunking, and scale search with HNSW and IVF vector database indexes."
+keyOutcomes:
+  - "Compare dense neural embeddings vs. sparse lexical/learned vectors (BM25, SPLADE)"
+  - "Compute Cosine Similarity, Dot Product, and Euclidean Distance interactively"
+  - "Design document chunking strategies that preserve sharp semantic signals"
+  - "Understand HNSW graph traversal vs. IVF inverted file clustering & quantization"
+tags: ["embeddings", "vector-database", "hnsw", "ivf", "cosine-similarity", "chunking"]
+hasPythonLab: true
+publishedAt: "2026-01-26"
+---
+
+import KeyTakeaway from '../../components/content/KeyTakeaway.astro';
+import QuizCard from '../../components/content/QuizCard';
+import CosineSimilaritySandbox from '../../components/interactive/CosineSimilaritySandbox';
+import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
+
+## 1. Dense vs. Sparse Embeddings
+
+- **Dense Embeddings:** Map text, images, or code into compact continuous vectors ($384 - 3,072$ floats) where almost every dimension is non-zero. Captures **synonyms, intent, and cross-lingual meaning** (`"revenue dip"` $\approx$ `"sales contraction"`).
+- **Sparse Embeddings (BM25 / SPLADE):** Very high-dimensional vectors (`30K–100K+` vocabulary dims) where 99% of entries are zero. Excels at **exact alphanumeric matches** (`ERR_502`, product SKUs, legal citations) where dense models sometimes blur specifics.
+
+---
+
+## 2. Similarity Metrics & Interactive 2D Vector Space
+
+To score query $\mathbf{q}$ against document $\mathbf{d}$:
+- **Cosine Similarity:** $\frac{\mathbf{q}\cdot\mathbf{d}}{\|\mathbf{q}\|_2 \|\mathbf{d}\|_2} \in [-1, +1]$ — measures **angle** regardless of document length.
+- **Dot (Inner) Product:** $\mathbf{q}\cdot\mathbf{d}$ — **identical to Cosine Similarity** when vectors are pre-normalized to unit length ($\|\mathbf{v}\|_2 = 1$), enabling fast hardware SIMD matrix multiplication (`D_norm @ q_norm`).
+- **Euclidean ($L_2$) Distance:** $\|\mathbf{q} - \mathbf{d}\|_2$ — measures straight-line coordinate distance.
+
+<CosineSimilaritySandbox client:visible />
+
+---
+
+## 3. Chunking & Vector Database Indexing (HNSW vs. IVF)
+
+### Chunking Best Practices
+Embedding an entire 60-page PDF into one vector blurs dozens of unrelated topics into a muddy average. Split documents into **~300–500 token chunks** along headings/paragraphs with **10–15% overlap**, and attach metadata (`source`, `date`, `role`) for pre-filtering.
+
+### Scaling to Millions of Vectors
+Brute-force exact scanning ($O(N \cdot D)$) stalls past ~100K vectors. Vector databases use **Approximate Nearest Neighbor (ANN)** indexes:
+
+| Index Type | How It Works | Strengths &amp; Trade-Offs |
+| :--- | :--- | :--- |
+| **HNSW (Hierarchical Navigable Small World)** | Multi-layer proximity graph: jumps across coarse express highways on top, then zooms into local neighborhood streets. | Blazing fast (`<15ms`), `98–99%` recall; **RAM-heavy** (can cut 4&times;–32&times; with INT8/Binary quantization). |
+| **IVF (Inverted File Index)** | Clusters vectors via $k$-Means into Voronoi cells; at query time, searches only the closest `nprobe` clusters (often paired with Product Quantization `IVF-PQ`). | Much **lower memory footprint** on disk/RAM for billion-scale datasets; slightly lower recall unless `nprobe` is tuned higher. |
+
+<KeyTakeaway title="Two-Stage Retrieval & Rescoring">
+  When using INT8 or Binary quantization to save RAM, retrieve the top 50 candidates cheaply using compressed vectors, then <strong>rerank only those 50</strong> using exact full-precision FP32 vectors!
+</KeyTakeaway>
+
+---
+
+## 4. Hands-On Lab: Normalized Vector Search Engine in NumPy
+
+Run an end-to-end normalized embedding index and top-K cosine similarity ranker in NumPy!
+
+<WasmPythonRepl
+  client:visible
+  exerciseId="mod-12-vector-search"
+  title="Lab 12: Normalized Vector Search Engine (NumPy)"
+  description="Pre-normalizes document vectors and retrieves top matches via matrix dot product."
+  packages={["numpy"]}
+  initialCode={`import numpy as np
+
+docs = [
+    ("Q4 Cloud Infrastructure Cost Audit", np.array([0.85, 0.65, 0.20, 0.10])),
+    ("SOC2 Data Privacy & PII Retention Policy", np.array([0.15, 0.30, 0.95, 0.40])),
+    ("Enterprise Onboarding Churn Analysis", np.array([0.70, 0.10, 0.25, 0.90])),
+    ("HNSW Vector Index Latency Benchmarks", np.array([0.10, 0.96, 0.10, 0.05])),
+]
+
+titles = [t for t, _ in docs]
+D = np.vstack([v for _, v in docs])
+D_norm = D / np.linalg.norm(D, axis=1, keepdims=True)
+
+q = np.array([0.75, 0.60, 0.65, 0.10])
+q_norm = q / np.linalg.norm(q)
+
+scores = D_norm @ q_norm
+for rank, idx in enumerate(np.argsort(scores)[::-1], start=1):
+    print(f"  #{rank}  cosine={scores[idx]:.4f}  |  {titles[idx]}")`}
+/>
+
+---
+
+## 5. Knowledge Check
+
+<QuizCard
+  client:visible
+  quizId="mod-12-vector-quiz"
+  question="When scaling to hundreds of millions of vectors under tight RAM constraints, how does an IVF (Inverted File) index speed up search compared to brute-force scanning?"
+  options={[
+    "It deletes 90% of the vectors randomly",
+    "It partitions vectors into clusters (Voronoi cells) and searches only the few clusters closest to the query vector",
+    "It converts all vectors into 1-word strings",
+    "It runs backpropagation on every search query"
+  ]}
+  correctIndex={1}
+  explanation="IVF uses k-Means clustering at index time so query-time search only scans vectors inside the nearest nprobe clusters rather than the entire dataset."
+/>
