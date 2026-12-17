@@ -20,33 +20,33 @@ interface CurriculumProgressProps {
 
 const STAGE_STYLES: Record<string, { badge: string; dot: string; short: string }> = {
   'Stage 0: Conceptual Foundations & Taxonomy of AI': {
-    badge: 'bg-[#e8f0fe] text-[#1967d2]',
-    dot: 'bg-[#4285f4]',
+    badge: 'bg-brand-soft text-brand-ink border border-brand/20',
+    dot: 'bg-brand',
     short: 'Stage 0',
   },
   'Stage 1: Mathematical & Programming Foundations': {
-    badge: 'bg-[#fce8e6] text-[#c5221f]',
-    dot: 'bg-[#ea4335]',
+    badge: 'bg-accent-soft text-accent-ink border border-accent/20',
+    dot: 'bg-accent',
     short: 'Stage 1',
   },
   'Stage 2: Classical Machine Learning & Search': {
-    badge: 'bg-[#fef7e0] text-[#b06000]',
-    dot: 'bg-[#fbbc04]',
+    badge: 'bg-warn-soft text-warn-ink border border-warn/20',
+    dot: 'bg-warn',
     short: 'Stage 2',
   },
   'Stage 3: Deep Learning Fundamentals': {
-    badge: 'bg-[#e6f4ea] text-[#137333]',
-    dot: 'bg-[#34a853]',
+    badge: 'bg-ok-soft text-ok-ink border border-ok/20',
+    dot: 'bg-ok',
     short: 'Stage 3',
   },
   'Stage 4: Modern Frontier AI (LLMs, Multimodal & RL)': {
-    badge: 'bg-[#f3e8fd] text-[#7627bb]',
-    dot: 'bg-[#9334e6]',
+    badge: 'bg-violetBrand-soft text-violetBrand-ink border border-violetBrand/20',
+    dot: 'bg-violetBrand',
     short: 'Stage 4',
   },
   'Stage 5: Production Systems, Optimization & Governance': {
-    badge: 'bg-[#e4f7fb] text-[#007b83]',
-    dot: 'bg-[#12b5cb]',
+    badge: 'bg-danger-soft text-danger-ink border border-danger/20',
+    dot: 'bg-danger',
     short: 'Stage 5',
   },
 };
@@ -89,31 +89,31 @@ export default function CurriculumProgress({ lessons }: CurriculumProgressProps)
   return (
     <div className="space-y-8">
       {/* Progress Overview */}
-      <div className="rounded-2xl border border-[#dadce0] bg-[#f8f9fa] p-6">
+      <div className="rounded-2xl border border-line bg-surface p-6 shadow-card-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#1a73e8]">
+            <span className="text-xs font-bold uppercase tracking-wider text-brand">
               Your Learning Progress
             </span>
-            <h2 className="mt-1 text-xl font-bold text-[#202124]">
+            <h2 className="mt-1 text-xl sm:text-2xl font-bold text-ink">
               {completedCount} of {totalLessons} Modules Completed ({progressPct}%)
             </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-2 rounded-full border border-[#dadce0] bg-white px-3.5 py-1.5 text-xs font-medium text-[#3c4043]">
-              <Award className="h-3.5 w-3.5 text-[#34a853]" />
+            <div className="flex items-center gap-2 rounded-full border border-line bg-surface2 px-3.5 py-1.5 text-xs font-semibold text-body">
+              <Award className="h-3.5 w-3.5 text-ok" />
               <span>Quizzes Passed: {solvedQuizzes}</span>
             </div>
-            <div className="flex items-center gap-2 rounded-full border border-[#dadce0] bg-white px-3.5 py-1.5 text-xs font-medium text-[#3c4043]">
-              <Terminal className="h-3.5 w-3.5 text-[#1a73e8]" />
+            <div className="flex items-center gap-2 rounded-full border border-line bg-surface2 px-3.5 py-1.5 text-xs font-semibold text-body">
+              <Terminal className="h-3.5 w-3.5 text-brand" />
               <span>Python Labs Run: {totalExercisesRun}</span>
             </div>
             {hydrated && (completedCount > 0 || solvedQuizzes > 0 || totalExercisesRun > 0) && (
               <button
                 type="button"
                 onClick={resetAll}
-                className="inline-flex items-center gap-1 rounded-full border border-[#dadce0] bg-white px-3 py-1.5 text-xs font-medium text-[#5f6368] hover:border-[#ea4335] hover:text-[#c5221f] transition"
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-muted hover:border-danger hover:text-danger-ink transition"
                 title="Reset learning progress"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -123,25 +123,25 @@ export default function CurriculumProgress({ lessons }: CurriculumProgressProps)
           </div>
         </div>
 
-        <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-[#e8eaed]">
+        <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-surface2">
           <div
-            className="h-full rounded-full bg-[#1a73e8] transition-all duration-300"
+            className="h-full rounded-full bg-gradient-to-r from-brand via-violetBrand to-accent transition-all duration-300"
             style={{ width: `${progressPct}%` }}
           />
         </div>
       </div>
 
       {/* Topic Search & Stage Filter */}
-      <div className="space-y-3">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5f6368]" />
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative flex-1 max-w-2xl">
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search any AI topic (e.g. Turing Test, SVD, A*, XGBoost, FlashAttention, LoRA, MCP, EU AI Act)..."
             aria-label="Search curriculum topics"
-            className="w-full rounded-full border border-[#dadce0] bg-white py-2.5 pl-11 pr-4 text-sm text-[#202124] placeholder-[#80868b] focus:border-[#1a73e8] focus:outline-none focus:ring-2 focus:ring-[#1a73e8]/20"
+            className="w-full rounded-full border border-line bg-surface py-2.5 pl-11 pr-4 text-sm text-ink placeholder-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25 shadow-card-sm"
           />
         </div>
 
@@ -149,13 +149,13 @@ export default function CurriculumProgress({ lessons }: CurriculumProgressProps)
           <button
             type="button"
             onClick={() => setActiveStage('ALL')}
-            className={`rounded-full px-3.5 py-1 text-xs font-medium transition ${
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
               activeStage === 'ALL'
-                ? 'bg-[#1a73e8] text-white'
-                : 'border border-[#dadce0] bg-white text-[#5f6368] hover:bg-[#f8f9fa]'
+                ? 'bg-brand-solid text-white shadow-card-sm'
+                : 'border border-line bg-surface text-muted hover:bg-surface2 hover:text-ink'
             }`}
           >
-            All Stages ({lessons.length})
+            All ({lessons.length})
           </button>
           {STAGES.map((stage) => {
             const st = STAGE_STYLES[stage];
@@ -165,10 +165,10 @@ export default function CurriculumProgress({ lessons }: CurriculumProgressProps)
                 key={stage}
                 type="button"
                 onClick={() => setActiveStage(stage)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                   active
-                    ? 'bg-[#202124] text-white'
-                    : 'border border-[#dadce0] bg-white text-[#5f6368] hover:bg-[#f8f9fa]'
+                    ? 'bg-ink text-page shadow-card-sm'
+                    : 'border border-line bg-surface text-muted hover:bg-surface2 hover:text-ink'
                 }`}
               >
                 <span className={`h-2 w-2 rounded-full ${st.dot}`} />
@@ -179,9 +179,9 @@ export default function CurriculumProgress({ lessons }: CurriculumProgressProps)
         </div>
       </div>
 
-      {/* Grouped by Stage */}
+      {/* Grouped by Stage (Adaptive 1 -> 2 -> 3 Columns) */}
       {filteredLessons.length === 0 ? (
-        <div className="rounded-2xl border border-[#dadce0] bg-[#f8f9fa] p-8 text-center text-sm text-[#5f6368]">
+        <div className="rounded-2xl border border-line bg-surface p-8 text-center text-sm text-muted">
           No modules matched &ldquo;{query}&rdquo;. Try clearing your search filter.
         </div>
       ) : (
@@ -192,17 +192,17 @@ export default function CurriculumProgress({ lessons }: CurriculumProgressProps)
 
           return (
             <section key={stage} className="space-y-4">
-              <div className="flex items-center justify-between border-b border-[#e8eaed] pb-2.5">
+              <div className="flex items-center justify-between border-b border-line pb-2.5">
                 <div className="flex items-center gap-2.5">
                   <span className={`h-2.5 w-2.5 rounded-full ${style.dot}`} />
-                  <h3 className="text-base sm:text-lg font-semibold text-[#202124]">{stage}</h3>
+                  <h3 className="text-base sm:text-lg font-bold text-ink">{stage}</h3>
                 </div>
-                <span className="text-xs font-medium text-[#5f6368]">
+                <span className="text-xs font-mono text-muted">
                   {stageLessons.length} {stageLessons.length === 1 ? 'Module' : 'Modules'}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
                 {stageLessons.map((lesson) => {
                   const isDone = hydrated && completedLessons.includes(lesson.slug);
                   const padded = String(lesson.moduleNumber).padStart(2, '0');
@@ -211,40 +211,41 @@ export default function CurriculumProgress({ lessons }: CurriculumProgressProps)
                     <a
                       key={lesson.slug}
                       href={`/lessons/${lesson.slug}`}
-                      className="group flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[#dadce0] bg-white p-5 sm:p-6 hover:border-[#1a73e8]/50 hover:shadow-google-md transition-all"
+                      className="group flex flex-col justify-between gap-4 rounded-2xl border border-line bg-surface p-5 sm:p-6 hover:border-brand/50 hover:shadow-card-md transition-all"
                     >
-                      <div className="space-y-2 max-w-2xl">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${style.badge}`}>
                             Module {padded}
                           </span>
-                          <span className="text-xs text-[#5f6368]">
-                            {lesson.durationMinutes} min
-                          </span>
-                          {lesson.hasPythonLab && (
-                            <span className="rounded-full bg-[#f1f3f4] px-2.5 py-0.5 text-[11px] font-medium text-[#3c4043]">
-                              Python Lab
-                            </span>
-                          )}
+                          <div className="flex items-center gap-2 text-xs text-muted">
+                            <span>{lesson.durationMinutes} min</span>
+                            {lesson.hasPythonLab && (
+                              <span className="rounded-full bg-surface2 border border-line px-2 py-0.5 text-[11px] font-medium text-body">
+                                Python Lab
+                              </span>
+                            )}
+                          </div>
                         </div>
 
-                        <h4 className="text-lg font-semibold text-[#202124] group-hover:text-[#1a73e8] transition-colors">
+                        <h4 className="text-lg font-bold text-ink group-hover:text-brand transition-colors">
                           {lesson.title}
                         </h4>
 
-                        <p className="text-sm text-[#5f6368] leading-relaxed">
+                        <p className="text-sm text-muted leading-relaxed">
                           {lesson.description}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
+                      <div className="pt-3 border-t border-line flex items-center justify-between gap-3">
+                        <span className="text-[11px] font-mono text-muted">5 Practice MCQs</span>
                         {isDone ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ceead6] bg-[#e6f4ea] px-3.5 py-1.5 text-xs font-medium text-[#137333]">
-                            <CheckCircle2 className="h-3.5 w-3.5 text-[#1e8e3e]" />
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-ok/30 bg-ok-soft px-3 py-1 text-xs font-semibold text-ok-ink">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-ok" />
                             Completed
                           </span>
                         ) : (
-                          <span className="rounded-full border border-[#dadce0] bg-[#f8f9fa] px-4 py-1.5 text-xs font-medium text-[#1a73e8] group-hover:bg-[#e8f0fe] group-hover:border-[#d2e3fc] transition-colors">
+                          <span className="rounded-full border border-line bg-surface2 px-3.5 py-1 text-xs font-semibold text-brand group-hover:bg-brand-soft transition-colors">
                             Start Module &rarr;
                           </span>
                         )}

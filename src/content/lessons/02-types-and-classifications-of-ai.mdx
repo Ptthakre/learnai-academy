@@ -19,67 +19,128 @@ import QuizCard from '../../components/content/QuizCard';
 
 ## 1. Classification by Capability (Strength)
 
-When researchers talk about how broad or powerful an AI system is, they divide AI into three capability tiers:
+When researchers and industry leaders talk about how broad or powerful an AI system is, they divide AI into three capability tiers. Think of the progression like **a specialized surgical scalpel → a versatile human physician → a collective scientific civilization**:
 
 1. **Artificial Narrow Intelligence (ANI / Weak AI):**
-   Systems engineered to excel at a **specific, bounded set of tasks**. **Every AI system deployed today is ANI**—including chess engines, spam filters, medical X-ray classifiers, autonomous lane keepers, and even frontier LLMs (which excel at token prediction and tool use, yet still lack unified physical/cross-domain autonomy).
+   Systems engineered to excel at a **specific, bounded set of tasks**. **Every AI system deployed in production today is ANI**—including chess engines, spam filters, medical X-ray classifiers, autonomous lane keepers, and even frontier LLMs.
+   - *Why are frontier LLMs still ANI?* Even though an LLM can write Python, translate Spanish, and summarize contracts, it remains bounded to its statistical training distribution, lacks continuous online learning without **catastrophic forgetting**, cannot reliably invent new physical skills on the fly, and depends heavily on scaffolding to act over long horizons.
 2. **Artificial General Intelligence (AGI / Strong AI):**
-   *Hypothetical* systems possessing human-level cognitive flexibility across virtually any intellectual domain—able to transfer skills seamlessly, learn continuously without catastrophic forgetting, and reason across unfamiliar physical and abstract environments.
+   *Hypothetical* systems possessing human-level cognitive flexibility across virtually any intellectual or physical domain—able to transfer skills seamlessly between unrelated fields, learn continuously from just a handful of examples, and reason reliably in novel environments.
 3. **Artificial Superintelligence (ASI):**
-   *Hypothetical* intellect vastly surpassing the finest human minds across every scientific, creative, strategic, and social domain.
+   *Hypothetical* intellect vastly surpassing the finest human minds across every scientific, creative, strategic, and social domain (analogous to the cognitive gap between humans and ants).
+
+> **Mental Check:** "Narrow" does **not** mean "weak" in performance! Stockfish and AlphaFold are strictly ANI, yet they vastly outperform every human alive inside their specific domains.
 
 ---
 
 ## 2. Classification by Functionality (Arend Hintze’s 4 Types)
 
-Michigan State researcher **Arend Hintze** proposed a widely used 4-stage functional taxonomy based on memory and social awareness:
+Michigan State researcher **Arend Hintze** proposed a widely used 4-stage functional taxonomy based on **memory** and **social/internal modeling**:
 
-| Type | Memory &amp; World Model | Real-World Example / Status |
+| Type | Memory &amp; World Model | Architectural Reality &amp; Example |
 | :--- | :--- | :--- |
-| **1. Reactive Machines** | **No memory** of past events; reacts strictly to the current board/input state. | IBM **Deep Blue** (1997 chess engine), basic rule-based thermostats. |
-| **2. Limited Memory** | Uses **past training data and short-term observations** to inform current decisions. | Self-driving cars tracking nearby vehicle speeds, CNNs, and modern LLMs with context windows. |
-| **3. Theory of Mind** | Understands that other agents hold **distinct beliefs, intentions, desires, and emotions**. | **Active research frontier** (multi-agent modeling, human-robot collaboration). |
-| **4. Self-Aware AI** | Possesses **subjective consciousness** and self-referential internal awareness. | **Purely hypothetical**—no scientific consensus or working implementation exists. |
+| **1. Reactive Machines** | **No episodic memory** of past events; maps only the current input state directly to an action. | IBM **Deep Blue** (1997 chess engine evaluating the current board), simple thermostat rules, stateless fraud scoring APIs. |
+| **2. Limited Memory** | Uses **past training data plus short-term recent observations** to inform current decisions. | Self-driving cars tracking nearby vehicle trajectories over recent seconds, CNNs, and modern LLMs using a finite context window. |
+| **3. Theory of Mind** | Understands that other agents hold **distinct beliefs, intentions, desires, and emotions**—and predicts behavior from their perspective. | **Active research frontier** (multi-agent modeling, human-robot collaboration, inferring a distracted pedestrian's intent). |
+| **4. Self-Aware AI** | Possesses **subjective consciousness**, persistent self-identity, and internal emotional experience. | **Purely hypothetical**—no scientific consensus, benchmark, or working implementation exists. |
+
+### Engineering Distinction: Three Kinds of "Memory" in Limited-Memory AI
+Students often confuse *training memory* with *runtime memory* in modern LLMs and autonomous agents:
+1. **Parametric Memory (Weights):** Compressed statistical patterns frozen inside neural network weights during training.
+2. **Short-Term Working Memory (Context Window):** Recent tokens or sensor frames held temporarily during inference—once the window closes or resets, the model forgets unless persisted externally.
+3. **External Retrieval Memory (RAG / Databases):** Vector databases or key-value stores queried at runtime so the agent appears to remember weeks of user history.
 
 ---
 
 ## 3. Classification by Learning Paradigm (All 7 Paradigms)
 
-Modern AI trains models using **seven** distinct data setups—knowing which one to pick saves huge labeling budgets:
+Modern AI trains models using **seven** distinct data setups. Choosing the right paradigm is one of the highest-leverage decisions an AI engineer makes because it directly determines labeling cost, privacy compliance, and data efficiency:
 
 ### 1. Supervised Learning
-Learns from explicit `(Input, Label)` pairs curated by humans (e.g., classifying spam, predicting house prices).
+- **How it works:** Learns a mapping $f(x) \to y$ from explicit `(Input, Label)` pairs curated by humans or logs (e.g., email text → `Spam/Ham`, house features → `Price`).
+- **Watch out for:** High annotation cost and **label noise** (if human annotators disagree on 10% of medical scans, the model hits an accuracy ceiling).
+
 ### 2. Unsupervised Learning
-Discovers hidden clusters, anomalies, or compressed structures in **unlabeled** data ($k$-Means, PCA).
+- **How it works:** Discovers hidden clusters, latent topics, anomalies, or compressed dimensions in **completely unlabeled** data ($k$-Means clustering, PCA, UMAP, Isolation Forests).
+- **Watch out for:** Because there are no ground-truth labels $y$, evaluation is subjective—you must validate clusters against downstream business metrics or domain experts.
+
 ### 3. Self-Supervised Learning (SSL)
-**The secret engine of modern LLMs and Vision Transformers!** Instead of paying humans to label billions of examples, the data *creates its own labels*: hide the next word in a sentence (GPT) or mask 15% of words (BERT) or hide image patches (MAE), and force the model to predict the missing pieces.
+- **The secret engine of modern LLMs and Vision Transformers!** Instead of paying humans to label billions of examples, the raw data *creates its own supervision signal* automatically.
+- **Worked Step-by-Step Example (Next-Token Prediction):**
+  Take a single raw unlabeled sentence from the web: `"The cat sat on the mat"`. Autoregressive SSL automatically slices it into **five** free training examples:
+  1. Input: `"The"` → Target: `"cat"`
+  2. Input: `"The cat"` → Target: `"sat"`
+  3. Input: `"The cat sat"` → Target: `"on"`
+  4. Input: `"The cat sat on"` → Target: `"the"`
+  5. Input: `"The cat sat on the"` → Target: `"mat"`
+  BERT uses **Masked Language Modeling** (hiding 15% of words and predicting them), while Vision Transformers like **MAE** hide 75% of image patches and reconstruct them.
+
 ### 4. Semi-Supervised Learning
-Combines a **small labeled dataset** (e.g., 500 expert-labeled scans) with a **massive unlabeled dataset** (500,000 raw scans) using pseudo-labeling or consistency regularization.
+- **How it works:** Combines a **small labeled dataset** (e.g., 500 radiologist-labeled X-rays) with a **massive unlabeled dataset** (500,000 raw X-rays). A teacher model trained on the 500 labels generates **pseudo-labels** on confident unlabeled scans, then retrains on the combined pool.
+- **Watch out for:** **Confirmation bias**—if the initial teacher makes confident mistakes, pseudo-labeling amplifies those errors unless you enforce strict confidence thresholds and consistency regularization.
+
 ### 5. Reinforcement Learning (RL)
-An agent explores an environment, takes actions, and optimizes long-term cumulative **Reward** through trial and error.
+- **How it works:** An **agent** interacts with an **environment**, takes actions $a_t$ in state $s_t$, and learns a policy $\pi(a \mid s)$ that maximizes long-term cumulative **Reward** $R$ through trial and error.
+- **Core Challenge (Credit Assignment):** If an RL agent wins a 50-move game of Go, which specific moves in the middle caused the victory vs. just happened to occur along the way? Modern LLMs also use RL (**RLHF / GRPO**) to align responses toward helpfulness and verified reasoning.
+
 ### 6. Federated Learning
-Trains a shared model **without centralizing raw user data**: phones or hospitals train locally on private data and send only encrypted weight/gradient updates to a central aggregator (used in mobile keyboard next-word prediction and healthcare).
+- **How it works:** Trains a shared global model **without centralizing raw user data**. Edge devices or hospitals train locally on private data and transmit only weight or gradient updates ($\Delta w_k$) to a central aggregator (e.g., **FedAvg** computes a weighted average of updates), preserving data residency.
+- **Worked Intuition:** Hospital A (1,000 scans) and Hospital B (3,000 scans) each compute updated weights locally on their own servers. The central server averages them weighted by sample size:
+  $$w_{\text{global}} = \frac{1000}{4000} w_A + \frac{3000}{4000} w_B$$
+- **Watch out for:** **Non-IID data** (one hospital sees mostly pediatric patients, another mostly geriatric) can cause local updates to drift apart, and raw gradients can still leak sensitive patterns unless combined with **Differential Privacy** or secure aggregation.
+
 ### 7. Transfer Learning
-Pretrains a model on a massive general dataset (e.g., ImageNet or the web), then **transfers and adapts** those learned representations to a specialized downstream task with far less data and compute.
+- **How it works:** Pretrains a large backbone model on a massive general dataset (e.g., ImageNet or trillions of web tokens), then **transfers and adapts** those learned representations to a specialized downstream task with far less data and compute (via linear probing, full fine-tuning, or parameter-efficient adapters like **LoRA**).
+
+### Decision Matrix: Which Paradigm Should You Pick?
+
+| Scenario &amp; Constraint | Best Paradigm | Why |
+| :--- | :--- | :--- |
+| Abundant clean `(x, y)` labels on tabular data | **Supervised Learning** | Direct optimization for the exact target metric |
+| 10M raw documents/images, zero labels, want foundation features | **Self-Supervised Learning** | Generates free supervision targets from structure |
+| 500 expert labels + 200K unlabeled domain records | **Semi-Supervised / Transfer** | Reuse pretrained features + pseudo-label safely |
+| Raw data legally cannot leave phones or hospitals | **Federated Learning** | Keeps raw records on-device; shares only updates |
+| Sequential decisions with delayed feedback (games, robotics) | **Reinforcement Learning** | Optimizes long-horizon cumulative reward |
 
 ---
 
 ## 4. Classification by Modality & Output: Discriminative vs. Generative
 
-Almost every statistical and neural model belongs to one of two mathematical camps:
+Almost every statistical and neural model belongs to one of two mathematical camps—understanding the exact equation separating them clarifies how models behave:
 
-- **Discriminative AI — Models $P(y \mid x)$:**
-  Learns the **decision boundary** separating classes directly from inputs. Given a photo $x$, it outputs whether $y$ is `Cat` or `Dog` (Logistic Regression, SVMs, Random Forests, ResNet classifiers).
-- **Generative AI — Models $P(x)$ or $P(x, y)$:**
-  Learns the **underlying probability distribution of the data itself**, enabling it to sample brand-new examples $x_{\text{new}}$ across text, images, audio, video, or code (LLMs, Diffusion Models, GANs, VAEs).
+- **Discriminative AI — Models $P(y \mid x)$ directly:**
+  Learns the **decision boundary** separating classes from inputs without bothering to learn what a realistic input $x$ looks like in full detail. Given a photo $x$, it outputs whether $y$ is `Cat` or `Dog` (Logistic Regression, SVMs, Random Forests, XGBoost, ResNet classifiers).
+- **Generative AI — Models $P(x)$ or the joint distribution $P(x, y)$:**
+  Learns the **underlying probability distribution of the data itself**, enabling it to sample brand-new examples $x_{\text{new}} \sim P(x \mid y)$ across text, images, audio, video, or code (LLMs, Diffusion Models, GANs, VAEs, Naive Bayes).
+
+### Worked Step-by-Step Contrast: How Both Camps Classify an Email
+Suppose we have 1 feature: whether an email contains `"invoice"` ($x \in \{0, 1\}$), and class $y \in \{\text{Spam}, \text{Safe}\}$.
+- **Discriminative approach:** Fits a direct curve $P(y = \text{Spam} \mid x)$—for example, outputting `0.85` when $x=1$ and `0.10` when $x=0$. It **cannot** generate a synthetic email, because it never modeled $P(x)$.
+- **Generative approach:** Learns how emails are generated under each class: $P(x=1 \mid \text{Spam}) = 0.70$, $P(x=1 \mid \text{Safe}) = 0.05$, and class priors $P(\text{Spam}) = 0.20, P(\text{Safe}) = 0.80$.
+  - To **classify** via Bayes' Rule: compute $P(\text{Spam} \mid x=1) \propto 0.70 \times 0.20 = 0.14$ vs. $P(\text{Safe} \mid x=1) \propto 0.05 \times 0.80 = 0.04$, giving $\frac{0.14}{0.14 + 0.04} = 77.8\%$ Spam.
+  - To **generate**: pick $y=\text{Spam}$ and sample words from $P(x \mid \text{Spam})$!
+
+Because modeling the entire input space $P(x)$ is dramatically harder than drawing a boundary $P(y \mid x)$, **Discriminative models usually achieve higher classification accuracy with less training data** on fixed prediction tasks, while **Generative models unlock synthesis, zero-shot prompting, and out-of-distribution anomaly detection**.
 
 <KeyTakeaway title="Quick Mental Distinction">
-  If your model draws a line between apples and oranges, it is <strong>Discriminative</strong>. If it can paint a brand-new photorealistic apple from scratch, it is <strong>Generative</strong>.
+  If your model draws a boundary between apples and oranges, it is <strong>Discriminative</strong>. If it can paint a brand-new photorealistic apple from scratch, it is <strong>Generative</strong>.
 </KeyTakeaway>
 
 ---
 
-## 5. Knowledge Check
+## 5. Common Pitfalls & Engineering Intuition
+
+- **Pitfall 1 — Confusing Self-Supervised with Unsupervised Clustering:** Both start with unlabeled data, *but* Self-Supervised Learning creates explicit pseudo-targets (like predicting the masked word) and trains with standard supervised loss (Cross-Entropy), whereas classic Unsupervised Learning discovers structure (clusters, principal components) without prediction targets.
+- **Pitfall 2 — Using Generative AI Where a Discriminative Classifier Wins:** Prompting an LLM to output `"Fraud"` or `"Legit"` on 1 million banking rows costs orders of magnitude more latency and compute than an XGBoost or fine-tuned encoder model—and adds prompt-sensitivity risk.
+- **Pitfall 3 — Assuming Federated Learning Is Automatically Private:** Sending raw weight gradients instead of raw images prevents direct file sharing, yet determined attackers can sometimes reconstruct inputs from unprotected gradients. Production federated systems pair FedAvg with **Differential Privacy** and secure aggregation.
+
+<KeyTakeaway title="Engineering Intuition: Match Autonomy to Risk">
+  In Hintze's taxonomy, <strong>Limited Memory</strong> systems with strict retrieval and tool boundaries solve 99% of real enterprise workflows reliably today—you do not need "Theory of Mind" or "AGI" to build high-ROI AI products.
+</KeyTakeaway>
+
+---
+
+## 6. Knowledge Check
 
 <QuizCard
   client:visible
@@ -93,4 +154,60 @@ Almost every statistical and neural model belongs to one of two mathematical cam
   ]}
   correctIndex={1}
   explanation="Federated Learning trains models locally on decentralized devices or servers and shares only model weight/gradient updates, preserving raw data privacy."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-02-q2"
+  question="Why do AI researchers classify even the most capable frontier LLMs today as Artificial Narrow Intelligence (ANI) rather than AGI?"
+  options={[
+    "Because LLMs can only process English text and nothing else",
+    "Because LLMs are stateless Reactive Machines with zero training memory",
+    "Because despite broad linguistic fluency, they remain bounded to statistical pretraining, struggle with continual learning without forgetting, and lack unified cross-domain physical/cognitive autonomy",
+    "Because ANI is defined as any model with fewer than 100 billion parameters"
+  ]}
+  correctIndex={2}
+  explanation="Broad fluency across text/code tasks is still ANI: current models cannot reliably learn new skills continuously on the fly without catastrophic forgetting or generalize autonomously across unfamiliar physical and abstract domains."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-02-q3"
+  question="An autonomous vehicle tracks the positions and velocities of nearby cyclists over the last 4 seconds to predict lane merges, while also estimating whether a pedestrian looking at their phone notices the car. Respectively, which two Hintze functionality types do these capabilities represent?"
+  options={[
+    "Limited Memory (tracking recent frames) and Theory of Mind (modeling another agent's awareness/intent)",
+    "Reactive Machine and Self-Aware AI",
+    "Self-Supervised Learning and Federated Learning",
+    "AGI and ASI"
+  ]}
+  correctIndex={0}
+  explanation="Using recent observations over time is Limited Memory, whereas modeling what another agent perceives, knows, or intends is Theory of Mind."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-02-q4"
+  question="How does Self-Supervised Learning (SSL) enable foundation models like GPT and BERT to train on trillions of tokens without human labelers?"
+  options={[
+    "It hires crowdsourced labelers via Reinforcement Learning",
+    "It clusters sentences into 10 topics with k-Means and discards the rest",
+    "It copies labels from a small 500-row Supervised dataset using SMOTE",
+    "It derives supervision targets directly from the raw data itself—such as predicting the next token or reconstructing masked words and image patches"
+  ]}
+  correctIndex={3}
+  explanation="Self-Supervised Learning turns unlabeled data into its own training targets by hiding part of the input (next word, masked token, or occluded image patch) and training the network to predict the missing part."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-02-q5"
+  question="Mathematically, why does a Discriminative classifier like Logistic Regression or XGBoost often outperform a Generative model when you only need to predict class labels on a modest labeled dataset?"
+  options={[
+    "Discriminative models focus capacity strictly on modeling the decision boundary P(y | x) rather than expending capacity to learn the full input distribution P(x, y)",
+    "Generative models cannot compute probabilities",
+    "Discriminative models automatically perform Federated Learning",
+    "Generative models are strictly limited to 2 classes"
+  ]}
+  correctIndex={0}
+  explanation="Learning P(x, y) requires modeling every nuance of how inputs x are distributed, whereas modeling P(y | x) directly concentrates all parameters on separating the classes."
 />

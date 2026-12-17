@@ -5,17 +5,99 @@
 @layer base {
   :root {
     color-scheme: light;
+    --bg-page-rgb: 248 250 252;
+    --bg-surface-rgb: 255 255 255;
+    --bg-surface-2-rgb: 241 245 249;
+    --text-ink-rgb: 15 23 42;
+    --text-body-rgb: 51 65 85;
+    --text-muted-rgb: 100 116 139;
+    --border-line-rgb: 226 232 240;
+    --border-strong-rgb: 203 213 225;
+
+    --brand-rgb: 79 70 229;
+    --brand-solid-rgb: 79 70 229;
+    --brand-hover-rgb: 67 56 202;
+    --brand-soft-rgb: 238 242 255;
+    --brand-ink-rgb: 67 56 202;
+
+    --accent-rgb: 8 145 178;
+    --accent-soft-rgb: 236 254 255;
+    --accent-ink-rgb: 14 116 144;
+
+    --violet-rgb: 124 58 237;
+    --violet-soft-rgb: 245 243 255;
+    --violet-ink-rgb: 109 40 217;
+
+    --ok-rgb: 5 150 105;
+    --ok-soft-rgb: 236 253 245;
+    --ok-ink-rgb: 4 120 87;
+
+    --warn-rgb: 217 119 6;
+    --warn-soft-rgb: 255 251 235;
+    --warn-ink-rgb: 180 83 9;
+
+    --danger-rgb: 220 38 38;
+    --danger-soft-rgb: 254 242 242;
+    --danger-ink-rgb: 185 28 28;
+
+    --shadow-card-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+    --shadow-card-md: 0 8px 24px -6px rgba(15, 23, 42, 0.10), 0 2px 6px -1px rgba(79, 70, 229, 0.06);
+    --shadow-glow: 0 0 0 1px rgba(79, 70, 229, 0.16), 0 12px 32px -10px rgba(79, 70, 229, 0.22);
+    --grid-dot: rgba(79, 70, 229, 0.10);
+  }
+
+  html.dark {
+    color-scheme: dark;
+    --bg-page-rgb: 7 11 20;
+    --bg-surface-rgb: 15 23 42;
+    --bg-surface-2-rgb: 22 32 56;
+    --text-ink-rgb: 241 245 249;
+    --text-body-rgb: 203 213 225;
+    --text-muted-rgb: 148 163 184;
+    --border-line-rgb: 30 41 59;
+    --border-strong-rgb: 51 65 85;
+
+    --brand-rgb: 129 140 248;
+    --brand-solid-rgb: 79 70 229;
+    --brand-hover-rgb: 67 56 202;
+    --brand-soft-rgb: 30 27 75;
+    --brand-ink-rgb: 199 210 254;
+
+    --accent-rgb: 34 211 238;
+    --accent-soft-rgb: 8 51 68;
+    --accent-ink-rgb: 165 243 252;
+
+    --violet-rgb: 167 139 250;
+    --violet-soft-rgb: 46 16 101;
+    --violet-ink-rgb: 221 214 254;
+
+    --ok-rgb: 52 211 153;
+    --ok-soft-rgb: 6 78 59;
+    --ok-ink-rgb: 167 243 208;
+
+    --warn-rgb: 251 191 36;
+    --warn-soft-rgb: 69 26 3;
+    --warn-ink-rgb: 253 230 138;
+
+    --danger-rgb: 248 113 113;
+    --danger-soft-rgb: 69 10 10;
+    --danger-ink-rgb: 254 202 202;
+
+    --shadow-card-sm: 0 1px 2px rgba(2, 6, 23, 0.45), 0 1px 3px rgba(2, 6, 23, 0.35);
+    --shadow-card-md: 0 14px 32px -8px rgba(2, 6, 23, 0.65), 0 0 0 1px rgba(129, 140, 248, 0.14);
+    --shadow-glow: 0 0 0 1px rgba(129, 140, 248, 0.25), 0 16px 36px -12px rgba(34, 211, 238, 0.22);
+    --grid-dot: rgba(129, 140, 248, 0.13);
   }
 
   html {
-    background-color: #ffffff;
-    color: #202124;
+    background-color: rgb(var(--bg-page-rgb));
+    color: rgb(var(--text-ink-rgb));
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     scroll-behavior: smooth;
   }
 
   body {
-    @apply bg-white text-[#202124] antialiased selection:bg-[#d2e3fc] selection:text-[#174ea6];
+    @apply bg-page text-ink antialiased transition-colors duration-200 selection:bg-brand/20 selection:text-brand-ink;
   }
 
   ::-webkit-scrollbar {
@@ -23,65 +105,87 @@
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #f8f9fa;
+    background: rgb(var(--bg-page-rgb));
   }
   ::-webkit-scrollbar-thumb {
-    background: #dadce0;
+    background: rgb(var(--border-strong-rgb));
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #bdc1c6;
+    background: rgb(var(--text-muted-rgb));
   }
 }
 
-/* Google AI subtle dot canvas */
-.google-dots {
-  background-image: radial-gradient(#e8eaed 1px, transparent 1px);
-  background-size: 24px 24px;
+/* LearnAI Neural Mesh Canvas */
+.neural-grid {
+  background-image: radial-gradient(var(--grid-dot) 1.15px, transparent 1.15px);
+  background-size: 26px 26px;
 }
 
-/* Google 4-color top accent rule */
-.google-accent-bar {
+/* Bespoke LearnAI Neural Spectrum Rule */
+.neural-accent-bar {
   background: linear-gradient(
     90deg,
-    #4285f4 0%,
-    #4285f4 25%,
-    #ea4335 25%,
-    #ea4335 50%,
-    #fbbc04 50%,
-    #fbbc04 75%,
-    #34a853 75%,
-    #34a853 100%
+    #4f46e5 0%,
+    #7c3aed 45%,
+    #06b6d4 85%,
+    #10b981 100%
   );
 }
 
-/* Clean Google Developers / Colab inspired prose styling */
+/* Dynamic fluid container utility for mobile -> tablet -> laptop -> ultrawide monitors */
+.site-container {
+  @apply mx-auto w-full max-w-[1720px] px-4 sm:px-6 lg:px-10 xl:px-12 2xl:px-16;
+}
+
+/* Optimize offscreen rendering performance for long lesson & curriculum sections */
+.perf-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 500px;
+}
+
+/* Bespoke editorial & mathematical prose styling (Light + Dark) */
 .prose {
-  color: #3c4043;
+  color: rgb(var(--text-body-rgb));
 }
 
 .prose h2 {
-  @apply text-[#202124] font-semibold tracking-tight scroll-mt-24 border-b border-[#e8eaed] pb-2.5;
+  @apply text-ink font-bold tracking-tight scroll-mt-24 border-b border-line pb-2.5 mt-12 mb-5;
 }
 
 .prose h3 {
-  @apply text-[#202124] font-semibold tracking-tight scroll-mt-24;
+  @apply text-ink font-semibold tracking-tight scroll-mt-24 mt-7 mb-3;
+}
+
+.prose h4 {
+  @apply text-ink font-semibold scroll-mt-24;
 }
 
 .prose strong {
-  @apply text-[#202124] font-semibold;
+  @apply text-ink font-semibold;
 }
 
 .prose a {
-  @apply text-[#1a73e8] font-medium no-underline hover:underline;
+  @apply text-brand font-medium no-underline hover:underline;
+}
+
+.prose ul,
+.prose ol {
+  @apply my-4 space-y-1.5;
+}
+
+.prose li::marker {
+  color: rgb(var(--brand-rgb));
 }
 
 .prose pre {
-  @apply bg-[#1e1f20] text-[#e8eaed] border border-[#dadce0] rounded-2xl text-sm leading-relaxed shadow-google-sm;
+  background-color: #0b1120;
+  color: #e2e8f0;
+  @apply border border-lineStrong rounded-2xl text-sm leading-relaxed shadow-card-sm overflow-x-auto;
 }
 
 .prose code:not(pre code) {
-  @apply bg-[#f1f3f4] text-[#202124] px-1.5 py-0.5 rounded-md border border-[#e8eaed] font-mono text-[0.85em];
+  @apply bg-surface2 text-ink px-1.5 py-0.5 rounded-md border border-line font-mono text-[0.85em];
 }
 
 .prose code:not(pre code)::before,
@@ -90,21 +194,25 @@
 }
 
 .prose blockquote {
-  @apply border-l-4 border-[#1a73e8] bg-[#f8f9fa] rounded-r-xl py-2 px-4 text-[#3c4043] not-italic;
+  @apply border-l-4 border-brand bg-brand-soft/60 rounded-r-xl py-2.5 px-4 text-body not-italic;
 }
 
 .prose table {
-  @apply border-collapse w-full text-sm rounded-xl overflow-hidden;
+  @apply border-collapse w-full text-sm rounded-xl overflow-hidden block sm:table overflow-x-auto;
 }
 
 .prose th {
-  @apply bg-[#f8f9fa] text-[#202124] font-semibold text-left px-3.5 py-2.5 border border-[#dadce0];
+  @apply bg-surface2 text-ink font-semibold text-left px-3.5 py-2.5 border border-line;
 }
 
 .prose td {
-  @apply px-3.5 py-2.5 border border-[#dadce0] text-[#3c4043];
+  @apply px-3.5 py-2.5 border border-line text-body;
 }
 
 .katex {
-  color: #202124;
+  color: rgb(var(--text-ink-rgb));
+}
+
+.katex-display {
+  @apply overflow-x-auto overflow-y-hidden py-2;
 }

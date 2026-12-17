@@ -20,61 +20,99 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. Learning Theory: Why Models Generalize (or Fail)
 
-- **Empirical Risk Minimization (ERM):** Training minimizes error on the *observed sample* (empirical risk) hoping it approximates true error across the entire unseen universe.
-- **Bias–Variance Tradeoff:** Total expected squared error splits cleanly into three parts:
-  $$\text{Error} = \text{Bias}^2 + \text{Variance} + \text{Irreducible Noise}$$
-  - **Underfitting (High Bias):** Model is too rigid (e.g., straight line on curved data); misses real signal.
-  - **Overfitting (High Variance):** Model is overly flexible and memorizes random training noise; collapses on unseen data.
-- **PAC Learning (Probably Approximately Correct):** Formalizes *how many training examples* $N$ a hypothesis class needs to achieve error $\le \epsilon$ with high confidence $1 - \delta$—showing sample complexity scales with model capacity (VC Dimension).
-- **Curse of Dimensionality:** As feature count $D$ grows, volume explodes exponentially ($10^D$). Points become sparse and equidistant, causing distance-based methods like $k$-NN to break down without dimensionality reduction or massive data.
+Machine learning is **not** about getting zero error on the data you already have—a lookup table can do that effortlessly. The real goal is **generalization**: performing accurately on *unseen future examples* drawn from the same underlying data-generating distribution.
+
+### Mental Model: The Archer's Target
+Think of training a model repeatedly on different random samples of training data as shooting arrows at a bullseye (the true function $f(x)$):
+- **High Bias (Underfitting):** Your arrows land in a tight cluster, *consistently missing the bullseye* to the upper left. Your bow (model family, e.g., a straight line trying to fit a parabola) lacks the flexibility to reach the target no matter how much data you collect.
+- **High Variance (Overfitting):** Your arrows scatter wildly all around the target—on average they center near the bullseye, but any single training sample shoots off in a different direction because the model memorized sample-specific noise.
+
+### Core Theoretical Pillars
+- **Empirical Risk Minimization (ERM):** We cannot compute true risk $R(h) = \mathbb{E}_{(x,y)\sim\mathcal{D}}[L(h(x), y)]$ across the entire universe, so we minimize **empirical risk** on our finite training set $\hat{R}(h) = \frac{1}{N}\sum_{i=1}^{N} L(h(x_i), y_i)$, paired with regularization or capacity limits to prevent memorization.
+- **Bias–Variance Decomposition:** For squared error loss at a point $x$ where $y = f(x) + \varepsilon$ with $\mathbb{E}[\varepsilon]=0, \text{Var}(\varepsilon)=\sigma^2$, expected test error decomposes cleanly into three terms:
+  $$\mathbb{E}\big[(y - \hat{f}(x))^2\big] = \underbrace{\big(\mathbb{E}[\hat{f}(x)] - f(x)\big)^2}_{\text{Bias}^2} + \underbrace{\mathbb{E}\big[(\hat{f}(x) - \mathbb{E}[\hat{f}(x)])^2\big]}_{\text{Variance}} + \underbrace{\sigma^2}_{\text{Irreducible Noise}}$$
+  - *Worked Example:* Suppose the true target is $f(x) = 10$ with sensor noise $\sigma = 1$ ($\sigma^2 = 1$). Model A always predicts $7$ regardless of training sample: $\text{Bias}^2 = (7-10)^2 = 9$, $\text{Variance} = 0$, Total MSE = $9 + 0 + 1 = 10$. Model B averages $10$ across datasets, but predictions bounce between $6$ and $14$ with variance $4$: $\text{Bias}^2 = 0$, $\text{Variance} = 4$, Total MSE = $0 + 4 + 1 = 5$. Even though Model B is noisier, it cuts MSE in half!
+- **PAC Learning (Probably Approximately Correct):** Formalizes sample complexity—how many labeled examples $N$ a hypothesis class $\mathcal{H}$ needs so that, with probability at least $1 - \delta$, its true error stays within $\epsilon$ of optimal. For finite classes, $N \ge \frac{1}{\epsilon}\big(\ln|\mathcal{H}| + \ln\frac{1}{\delta}\big)$; for continuous classes, $\ln|\mathcal{H}|$ generalizes to **VC Dimension**.
+- **Curse of Dimensionality:** As feature count $D$ grows, volume explodes exponentially ($10^D$). Consider a hypercube $[0,1]^D$: to capture $10\%$ of the data along each axis in 1D requires interval width $0.1$, in 2D requires side $\sqrt{0.1}\approx 0.32$, and in 100D requires side $0.1^{1/100} \approx 0.977$—nearly the entire cube! Points become sparse and nearly equidistant, breaking naive distance metrics like $k$-NN unless you regularize, reduce dimensions, or gather vastly more data.
 
 ---
 
 ## 2. Validation Strategies: Never Trust a Naive Split
 
-Choosing the wrong data split secretly leaks future or duplicate patterns into validation:
+Choosing the wrong data split secretly leaks future labels, duplicate entities, or preprocessing statistics into validation—producing 99% offline scores that collapse in production.
 
-- **Train / Validation / Test Split:** Train updates weights; Validation tunes hyperparameters; Test evaluates once at the very end.
-- **$k$-Fold Cross-Validation:** Splits training data into $k$ chunks (e.g., 5 or 10), trains $k$ times holding out each chunk, and averages scores—maximizing signal on small datasets.
-- **Stratified Split:** Preserves exact class percentages (essential when fraud is 1% of rows!).
-- **Group Split (`GroupKFold`):** Keeps all samples from the same user/patient/session together in *either* train *or* validation—preventing the model from memorizing a patient's ID rather than symptoms.
-- **Time-Series Walk-Forward Validation:** Strictly forbids shuffling! Always train on past window $[t_0 \dots t_k]$ and test on future window $[t_{k+1} \dots t_{k+m}]$.
+| Strategy | How It Splits | When to Use It | What Leak It Prevents |
+| :--- | :--- | :--- | :--- |
+| **Train / Val / Test** | Fixed 70 / 15 / 15 (or 80 / 10 / 10) | Large datasets ($N &gt; 100\text{k}$) | Overfitting hyperparameters to final Test score |
+| **$k$-Fold Cross-Validation** | $k$ rotating holdout chunks | Small/medium tabular datasets | High variance from one lucky/unlucky split |
+| **Stratified $k$-Fold** | Preserves class ratios per fold | Imbalanced classification (e.g., 1% fraud) | Folds ending up with zero positive examples |
+| **Group $k$-Fold** | Groups all rows per entity ID | Multiple rows per user, patient, or session | Memorizing patient/user IDs instead of symptoms |
+| **Walk-Forward (Time-Series)** | Expanding or sliding past $\to$ future | Forecasting, trading, click-through logs | **Lookahead bias** (training on tomorrow to predict today) |
+
+### Worked Leakage Trap: Preprocessing Before Splitting
+Suppose you run `StandardScaler` (mean and standard deviation) or target encoding on the **entire dataset** before splitting into Train and Test. Test-set extremes shift the mean/variance seen during training, leaking distributional information. **Rule:** Always fit scalers, imputers, PCA, and feature selectors inside `train` (or inside each CV training fold) and call `.transform()` only on `val`/`test`!
 
 ---
 
 ## 3. Evaluation Metrics Across Every ML Task
 
 ### Regression Metrics
-- **MSE:** $\frac{1}{N}\sum (y_i - \hat{y}_i)^2$ — penalizes large outlier errors heavily.
-- **RMSE:** $\sqrt{\text{MSE}}$ — back in original target units (e.g., dollars).
-- **MAE:** $\frac{1}{N}\sum |y_i - \hat{y}_i|$ — robust against outliers.
-- **MAPE:** Mean Absolute Percentage Error — expresses error as % (watch out when $y_i \approx 0$!).
-- **$R^2$ (Coefficient of Determination):** $1 - \frac{\sum (y_i - \hat{y}_i)^2}{\sum (y_i - \bar{y})^2}$ — fraction of variance explained (`1.0` = perfect, `0.0` = no better than predicting the mean).
+Given true values $y_i$ and predictions $\hat{y}_i$ over $N$ samples:
+- **MSE:** $\frac{1}{N}\sum (y_i - \hat{y}_i)^2$ — smooth and differentiable, but squaring errors heavily amplifies outliers.
+- **RMSE:** $\sqrt{\text{MSE}}$ — restores original target units (e.g., dollars or milliseconds).
+- **MAE:** $\frac{1}{N}\sum |y_i - \hat{y}_i|$ — linear penalty; far more robust when datasets have corrupted outlier targets.
+- **MAPE:** $\frac{100\%}{N}\sum \left|\frac{y_i - \hat{y}_i}{y_i}\right|$ — scale-free percentage error, *but explodes toward infinity if any $y_i$ is near $0$* and penalizes over-prediction more asymmetrically than under-prediction.
+- **$R^2$ (Coefficient of Determination):** $1 - \frac{\sum (y_i - \hat{y}_i)^2}{\sum (y_i - \bar{y})^2}$ — compares your model against a naive constant baseline predicting $\bar{y}$. `1.0` = perfect, `0.0` = equal to predicting the mean, and **negative $R^2$** means your model is worse than predicting a flat average!
 
-### Classification Metrics
+### Classification Metrics & Worked Threshold Walkthrough
+
 From the **Confusion Matrix** (`TP`, `FP`, `TN`, `FN`):
-- **Accuracy:** $\frac{TP + TN}{\text{Total}}$ — misleading on imbalanced datasets!
-- **Precision:** $\frac{TP}{TP + FP}$ (*"When the model flags positive, how often is it right?"* — critical for spam filters).
-- **Recall (Sensitivity):** $\frac{TP}{TP + FN}$ (*"Out of all real positives, how many did we catch?"* — critical for cancer screening).
-- **F1-Score:** Harmonic mean $\frac{2 \cdot \text{Precision} \cdot \text{Recall}}{\text{Precision} + \text{Recall}}$.
-- **ROC-AUC:** Area under True Positive Rate vs. False Positive Rate across all thresholds (`0.5` = random coin flip, `1.0` = perfect).
-- **PR-AUC (Precision-Recall AUC):** Far better than ROC-AUC on heavily imbalanced classes (1% fraud) because it ignores easy True Negatives!
-- **Log-Loss (Cross-Entropy):** Punishes confident wrong probabilities heavily—measures **probability calibration**.
+- **Accuracy:** $\frac{TP + TN}{TP + FP + TN + FN}$ — **dangerous on imbalanced data!** If fraud is $0.5\%$ of transactions, a dummy model predicting "not fraud" 100% of the time gets **99.5% accuracy** while catching zero fraud.
+- **Precision:** $\frac{TP}{TP + FP}$ (*"When the model raises an alarm, how often is it real?"* — optimize when false alarms annoy users or waste expensive human review).
+- **Recall (Sensitivity / TPR):** $\frac{TP}{TP + FN}$ (*"Of all actual positives, what fraction did we catch?"* — optimize when missing a positive is catastrophic, e.g., cancer screening or safety alerts).
+- **F1-Score:** Harmonic mean $\frac{2 \cdot \text{Precision} \cdot \text{Recall}}{\text{Precision} + \text{Recall}}$ (or $F_\beta$ to weight Recall $\beta$ times more than Precision). Because it is a *harmonic* mean, if either Precision or Recall is near $0$, F1 collapses toward $0$.
+
+**Worked Numerical Example (Threshold Sweep):**
+Suppose a fraud detector scores 6 transactions (`y_true` vs. predicted probability `p`):
+- Positives (`y=1`): probabilities `0.90`, `0.60`, `0.35` (3 total positives)
+- Negatives (`y=0`): probabilities `0.70`, `0.20`, `0.10` (3 total negatives)
+
+Let's compare two decision thresholds:
+1. **Threshold $t = 0.50$:** Predicts positive for `{0.90, 0.70, 0.60}` $\implies$ `TP = 2`, `FP = 1`, `FN = 1`, `TN = 2`.
+   - $\text{Precision} = 2 / (2+1) = 0.667$, $\text{Recall} = 2 / (2+1) = 0.667$, $\text{F1} = 0.667$.
+2. **Threshold $t = 0.30$:** Predicts positive for `{0.90, 0.70, 0.60, 0.35}` $\implies$ `TP = 3`, `FP = 1`, `FN = 0`, `TN = 2`.
+   - $\text{Precision} = 3 / (3+1) = 0.750$, $\text{Recall} = 3 / (3+0) = 1.000$, $\text{F1} = \frac{2 \cdot 0.75 \cdot 1.0}{1.75} = 0.857$.
+
+Notice **ROC-AUC** has a clean probabilistic meaning: *the probability that a randomly chosen positive example receives a higher score than a randomly chosen negative example*. Here there are $3 \times 3 = 9$ positive-negative pairs; the positive `0.35` loses to negative `0.70` ($1$ loss) and wins all other $8$ pairs, so $\text{ROC-AUC} = 8/9 \approx 0.889$!
+- **ROC-AUC vs. PR-AUC:** When negatives outnumber positives $99:1$, `FPR = FP / (FP + TN)` stays tiny even if `FP` balloons $10\times$—making ROC-AUC look optimistically high (`0.95+`). **PR-AUC** plots Precision vs. Recall and never divides by `TN`, exposing false-positive blowups immediately.
+- **Log-Loss (Binary Cross-Entropy):** $-\frac{1}{N}\sum [y_i \ln p_i + (1-y_i)\ln(1-p_i)]$. Unlike ROC-AUC (which only cares about ranking order), Log-Loss rewards **well-calibrated probabilities** and punishes overconfident errors ($p=0.99$ on $y=0$ incurs $-\ln(0.01) \approx 4.61$!).
 
 ### Ranking & Clustering Metrics
-- **MAP@K & NDCG@K (Normalized Discounted Cumulative Gain):** Evaluate search engines & RAG retrieval—rewarding placing the most relevant items at rank #1 over rank #10.
-- **Silhouette Score ($[-1, +1]$):** Measures how tightly clustered points sit relative to the nearest neighboring cluster (`+1` = crisp separation).
-- **Davies–Bouldin Index:** Ratio of within-cluster scatter to between-cluster separation (**lower = better**).
+- **MAP@K & NDCG@K (Normalized Discounted Cumulative Gain):** Evaluate search engines & RAG retrieval where top ranks matter most:
+  $$\text{DCG@K} = \sum_{i=1}^{K} \frac{\text{rel}_i}{\log_2(i + 1)}, \qquad \text{NDCG@K} = \frac{\text{DCG@K}}{\text{IDCG@K}}$$
+  *Worked Example:* If top-3 retrieved docs have relevance `[3, 0, 2]` while the ideal ranking is `[3, 2, 0]`:
+  - $\text{DCG@3} = \frac{3}{\log_2 2} + \frac{0}{\log_2 3} + \frac{2}{\log_2 4} = 3 + 0 + 1 = 4.0$.
+  - $\text{IDCG@3} = \frac{3}{1} + \frac{2}{1.585} + 0 \approx 4.262$, giving $\text{NDCG@3} = 4.0 / 4.262 \approx 0.939$.
+- **Silhouette Score ($[-1, +1]$):** Compares mean intra-cluster distance $a$ to nearest-cluster distance $b$ via $(b - a)/\max(a, b)$ (`+1` = tight, well-separated clusters; `0` = overlapping boundaries).
+- **Davies–Bouldin Index:** Average ratio of within-cluster scatter to between-cluster centroid distance (**lower = better**).
 
 <KeyTakeaway title="Pick the Metric That Matches Real Cost">
-  Never default to Accuracy. If missing a fraudulent transaction costs \$5,000 while a false alert costs \$2, optimize <strong>PR-AUC and Recall</strong> at a calibrated decision threshold—not raw accuracy.
+  Never default to Accuracy or raw ROC-AUC without checking business asymmetry. If missing a fraudulent transaction costs \$5,000 while a false alert review costs \$2, optimize <strong>PR-AUC and calibrated Log-Loss</strong>, then tune your threshold to minimize expected dollar loss.
 </KeyTakeaway>
 
 ---
 
-## 4. Hands-On Lab: Gradient Descent & Classification Metrics in NumPy
+## 4. Common Pitfalls & Trade-offs
 
-Train a linear model via Gradient Descent and compute a full **Confusion Matrix, Precision, Recall, F1-Score, and $R^2$** directly from scratch in NumPy!
+1. **Optimizing Offline Metrics While Ignoring Calibration:** A model with $\text{ROC-AUC} = 0.92$ can still output badly skewed probabilities (e.g., all scores clustered in $[0.80, 0.95]$). If downstream systems multiply predicted probability by expected payout, check **calibration curves** and **Log-Loss / Brier Score**, and apply Platt scaling or isotonic regression if needed.
+2. **Shuffling Grouped or Temporal Data:** Random `train_test_split` on user clickstreams or longitudinal medical records leaks future trends and entity signatures. Always inspect rows for `entity_id` and `timestamp` columns *before* writing split code.
+3. **Hyperparameter Snooping on the Test Set:** Repeatedly tweaking features and thresholds while checking Test Set scores turns the Test Set into a second validation set. Lock the Test Set in a vault until the final architecture and threshold are frozen.
+
+---
+
+## 5. Hands-On Lab: Gradient Descent & Classification Metrics in NumPy
+
+Train a linear model via Gradient Descent and compute a full **Confusion Matrix, Precision, Recall, F1-Score, and $R^2$** directly from scratch in NumPy! Try changing the decision threshold `0.50` in Part 2 to `0.40` or `0.70` to watch the Precision–Recall trade-off move live.
 
 <WasmPythonRepl
   client:visible
@@ -121,7 +159,7 @@ print(f"Precision={precision:.3f} | Recall={recall:.3f} | F1={f1:.3f}")`}
 
 ---
 
-## 5. Knowledge Check
+## 6. Knowledge Check
 
 <QuizCard
   client:visible
@@ -135,4 +173,60 @@ print(f"Precision={precision:.3f} | Recall={recall:.3f} | F1={f1:.3f}")`}
   ]}
   correctIndex={1}
   explanation="Without GroupKFold, visits from the same patient leak across train and validation splits—letting the model memorize patient-specific quirks instead of generalizing to new patients."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-06-q2"
+  question="A rare-disease detector runs on 1,000 patients (10 sick, 990 healthy) and achieves 99.1% accuracy. Why should you still refuse to deploy it until inspecting Recall and PR-AUC?"
+  options={[
+    "Because a trivial model predicting 'healthy' for all 1,000 patients gets 99.0% accuracy with 0% Recall, and ROC-AUC can look inflated when 990 True Negatives dominate FPR",
+    "Because Accuracy can only be computed when classes are exactly 50/50",
+    "Because PR-AUC measures regression residuals rather than classification",
+    "Because Precision is always mathematically equal to Accuracy on imbalanced data"
+  ]}
+  correctIndex={0}
+  explanation="On 1% prevalence data, predicting all-negative achieves 99% accuracy while missing every single sick patient. Precision, Recall, and PR-AUC focus strictly on positive detections and false alarms without being diluted by huge True Negative counts."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-06-q3"
+  question="A binary classifier predicts TP = 40, FP = 10, FN = 40, TN = 910. What are its Precision, Recall, and F1-Score?"
+  options={[
+    "Precision = 0.50, Recall = 0.80, F1 = 0.615",
+    "Precision = 0.91, Recall = 0.50, F1 = 0.645",
+    "Precision = 0.80, Recall = 0.50, F1 = 0.615",
+    "Precision = 0.80, Recall = 0.80, F1 = 0.800"
+  ]}
+  correctIndex={2}
+  explanation="Precision = TP / (TP + FP) = 40 / 50 = 0.80. Recall = TP / (TP + FN) = 40 / 80 = 0.50. F1 = 2 * (0.80 * 0.50) / (0.80 + 0.50) = 0.80 / 1.30 = 0.615."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-06-q4"
+  question="According to the Bias-Variance decomposition, you notice your model achieves 99.8% training accuracy but drops to 68% validation accuracy. Which diagnosis and fix match?"
+  options={[
+    "High Bias (Underfitting) — remove regularization and add polynomial features",
+    "High Variance (Overfitting) — add regularization, reduce model capacity, or gather more diverse training data",
+    "Irreducible Noise — lower the learning rate to 1e-9 so training accuracy hits 100%",
+    "Data Leakage — fit StandardScaler on the combined train+test set before splitting"
+  ]}
+  correctIndex={1}
+  explanation="A massive gap between near-perfect training performance (99.8%) and poor validation accuracy (68%) is the classic signature of High Variance (overfitting). Increasing regularization, simplifying the model, or adding more training data reduces variance."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-06-q5"
+  question="In a RAG retrieval benchmark, Retriever A places the single relevant document at rank #1, while Retriever B places it at rank #4. Both get Recall@5 = 1.0. Which metric rewards Retriever A appropriately, and why?"
+  options={[
+    "Silhouette Score, because it measures Euclidean cluster separation",
+    "Davies-Bouldin Index, because rank #1 minimizes intra-cluster variance",
+    "MAPE, because percentage error scales linearly with rank position",
+    "NDCG@5, because it applies a logarithmic discount 1 / log2(rank + 1) that penalizes pushing relevant results down the list"
+  ]}
+  correctIndex={3}
+  explanation="Recall@K treats ranks #1 through #5 equally, whereas NDCG@K discounts relevance by 1 / log2(i + 1)—scoring rank #1 at full weight (1.0) and rank #4 at ~0.43."
 />

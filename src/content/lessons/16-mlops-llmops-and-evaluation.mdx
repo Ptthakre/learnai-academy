@@ -20,43 +20,83 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. Lifecycle Management: MLOps & LLMOps Infrastructure
 
-Shipping a notebook model once is easy; keeping AI systems reproducible, auditable, and up to date over years requires **MLOps**:
+Shipping a notebook model once is easy; operating AI systems reliably over years requires **reproducibility**, **lineage**, and **automated validation** across code, data, prompts, and weights.
 
-- **Experiment Tracking (`MLflow`, `Weights & Biases`):** Logs every training run's hyperparameters, git commit, loss curves, eval metrics, and system GPU telemetry so no winning experiment is ever lost.
-- **Data & Model Versioning (`DVC`):** Tracks multi-GB datasets and model checkpoints alongside Git commits via lightweight pointer files pointing to S3/GCS/R2 storage.
-- **Feature Stores (`Feast`, `Tecton`):** Centralizes feature definitions so **offline batch training** and **online millisecond serving** compute the exact same feature values—eliminating **training-serving skew**!
-- **CI / CD / CT Pipelines:** Beyond Continuous Integration (tests) and Continuous Delivery (deployments), AI adds **Continuous Training (`CT`)**—automated retraining triggered by schedules, new labeled feedback, or drift alerts.
-- **Containerization & Orchestration (`Docker`, `Kubernetes`):** Packages exact Python, CUDA, and library versions into reproducible containers scaled across GPU node pools with autoscaling and canary rollouts.
+### Core MLOps Building Blocks
+- **Experiment Tracking & Model Registry (`MLflow`, `Weights & Biases`):** Logs every training run's hyperparameters, prompt templates, Git SHA, loss curves, and evaluation metrics, promoting vetted checkpoints through explicit lifecycle stages (`Staging -> Shadow -> Canary -> Production`).
+- **Data & Artifact Versioning (`DVC` / Lakehouse Snapshots):** Git cannot store 100 GB datasets or model weights efficiently. `DVC` commits lightweight hash pointers alongside Git code while storing raw binaries in S3/GCS/R2—guaranteeing you can reproduce any historical model bit-for-bit.
+- **Feature Stores (`Feast`, `Tecton`):** Centralizes feature definitions so **offline batch training** (Spark/Snowflake/BigQuery) and **online millisecond serving** (Redis/DynamoDB) compute identical values. Crucially, Feature Stores perform **point-in-time (as-of) joins** during training so future feature updates never leak backward into historical training rows, eliminating both **data leakage** and **training-serving skew**.
+- **CI / CD / CT Pipelines & Safe Rollouts:**
+  - **CI (Continuous Integration):** Unit tests, schema checks, and Golden Eval suites on every PR.
+  - **CD (Continuous Delivery):** Containerized deployment (`Docker` + `Kubernetes` with GPU device plugins and horizontal pod autoscaling) via **Shadow Deployment** (mirror live traffic silently without exposing responses) and **Canary Rollout** (5% &rarr; 25% &rarr; 100% traffic with automated rollback on error/latency spikes).
+  - **CT (Continuous Training):** Automated retraining pipelines triggered by drift alerts, schedule cadence, or fresh human-labeled feedback.
 
 ---
 
 ## 2. Monitoring Production Decay: Data Drift vs. Concept Drift
 
-Models decay silently after launch as the real world shifts:
+Unlike deterministic software, ML models degrade silently when real-world distributions diverge from training assumptions:
 
-1. **Data Drift (Covariate Shift — $P(X)$ changes):** Input distributions shift—for example, inflation pushes average loan amounts higher, or a website redesign changes user click patterns—even though the underlying relationship $P(Y \mid X)$ hasn't changed. Caught early via **PSI (Population Stability Index)** or KS tests!
-2. **Concept Drift ($P(Y \mid X)$ changes):** The *meaning* of inputs changes—e.g., fraudsters invent a brand-new scam pattern, or remote work suddenly changes what `"high commute risk"` means. Requires fresh ground-truth labels and retraining / RAG updates.
+| Shift Type | Mathematical Definition | Concrete Example | Detection Signal | Remediation |
+| :--- | :--- | :--- | :--- | :--- |
+| **Data Drift (Covariate Shift)** | $P(X)$ changes; $P(Y \mid X)$ stays fixed | Mobile app redesign changes user click counts, or inflation pushes loan amounts higher | **PSI**, **KS Test**, Wasserstein distance on inputs $X$ | Re-calibrate thresholds, resample/reweight, retrain on new $X$ |
+| **Concept Drift** | $P(Y \mid X)$ changes | Fraudsters invent a new attack pattern, or remote work alters what `"commute risk"` predicts | Drop in delayed ground-truth precision/recall/F1 or business KPIs | Collect fresh labels, retrain model, or update RAG knowledge base |
+| **Prior Shift (Label Drift)** | $P(Y)$ changes; $P(X \mid Y)$ stays fixed | Flu season spikes positive diagnosis base rate from 2% to 18% | Monitoring predicted class proportions &amp; true label rates | Adjust prior odds / classification threshold calibration |
+
+### Worked Calculation: Population Stability Index (PSI)
+**PSI** measures how much a feature or score distribution has shifted between a baseline window ($B_i$) and live production traffic ($L_i$) across $m$ histogram buckets:
+
+$$\text{PSI} = \sum_{i=1}^{m} (L_i - B_i) \ln\left(\frac{L_i}{B_i}\right)$$
+
+Suppose a credit model's input risk-score buckets shift from baseline `B = [0.40, 0.35, 0.20, 0.05]` to live `L = [0.15, 0.30, 0.35, 0.20]`:
+- Bucket 1: $(0.15 - 0.40) \ln(0.15 / 0.40) = (-0.25)(-0.9808) = 0.2452$
+- Bucket 2: $(0.30 - 0.35) \ln(0.30 / 0.35) = (-0.05)(-0.1542) = 0.0077$
+- Bucket 3: $(0.35 - 0.20) \ln(0.35 / 0.20) = (+0.15)(+0.5596) = 0.0839$
+- Bucket 4: $(0.20 - 0.05) \ln(0.20 / 0.05) = (+0.15)(+1.3863) = 0.2079$
+- **Total PSI:** $0.2452 + 0.0077 + 0.0839 + 0.2079 = \mathbf{0.5448}$
+
+Standard operational thresholds: **PSI &lt; 0.10** (healthy), **0.10–0.25** (moderate shift—investigate), **PSI &gt; 0.25** (significant drift—alert and prepare retraining). For continuous unbinned features, the **Kolmogorov–Smirnov (KS) two-sample test** measures the maximum vertical gap between empirical CDFs without arbitrary bucket edges.
 
 ---
 
-## 3. LLMOps Evaluation, Guardrails & Observability Tracing
+## 3. LLMOps Evaluation, Judge Biases & Observability Tracing
 
-Because LLM outputs are open-ended natural language, **"vibe checks"** fail silently whenever you tweak a prompt or swap models:
+Because LLM outputs are open-ended natural language, **"vibe checking" five prompts** fails silently whenever you change a system instruction, chunk size, or model checkpoint.
 
-- **3-Layer Eval Pipeline:**
-  1. **Deterministic Assertions:** Schema validation (JSON/Pydantic), regex checks, latency SLAs, banned-word filters.
-  2. **Golden Datasets (50–500 cases):** Versioned prompt + expected facts test suites run in CI on every prompt change.
-  3. **LLM-as-a-Judge & RAG Triad:** Grades **Faithfulness** (grounded in retrieved context—catching hallucinations), **Context Precision**, and **Answer Relevance** using explicit 1–5 rubrics.
-- **Deterministic Guardrails:** Fast input/output filters blocking PII leaks, off-topic abuse, or malformed tool calls before responses reach users.
-- **Observability Tracing (OpenTelemetry / Langfuse / Arize Phoenix):** Records nested **spans** for every user request (`Prompt -> Embed -> Vector Search -> Rerank -> LLM Call -> Tool Call -> Output`) with token counts, cost, and latency per step so engineers can debug failures instantly.
+### The 3-Layer LLM Evaluation Pyramid
+1. **Layer 1 — Deterministic Assertions (Fast, Zero LLM Cost):** JSON/Pydantic schema validation, required citation presence, regex PII checks, latency SLAs (`TTFT`, total duration), and tool-argument type verification.
+2. **Layer 2 — Golden Datasets (50–500 Curated Cases):** Versioned inputs covering happy paths, edge cases, multi-hop queries, and known past regressions—executed automatically in CI before merging prompt or retrieval changes.
+3. **Layer 3 — LLM-as-a-Judge &amp; The RAG Triad:** Uses an independent evaluator model with a strict 1–5 rubric (never raw vague scores) to decompose quality across the **RAG Triad**:
+   - **Context Precision / Recall:** Did retrieval fetch the right chunks without drowning them in noise?
+   - **Faithfulness (Groundedness):** Is every claim in the answer supported by retrieved context (catching hallucinations)?
+   - **Answer Relevance:** Does the response actually answer the user's question?
+
+### Mitigating LLM-as-a-Judge Failure Modes
+Raw LLM judges exhibit systematic biases that invalidate benchmarks if unchecked:
+- **Position Bias:** In pairwise comparisons (`"Is Response A or B better?"`), judges consistently favor whichever answer appears first (or second). **Mitigation:** Run every comparison twice with swapped order `(A, B)` and `(B, A)` and count a win only when both orders agree!
+- **Verbosity Bias:** Judges reward longer, heavily formatted answers even when shorter answers are more accurate. **Mitigation:** Explicitly instruct the rubric to penalize filler and test length-controlled pairs.
+- **Self-Enhancement Bias:** Models rate outputs generated by their own model family higher than equally good competitors. **Mitigation:** Use a separate, calibrated judge model anchored against human-labeled golden examples (measuring Cohen's $\kappa$ agreement with human experts).
+
+### Deterministic Guardrails & Observability Tracing
+- **Guardrails:** Inline input/output validators enforce PII redaction, prompt-injection heuristics, topic boundaries, and strict tool schemas *before* responses reach users.
+- **Distributed Tracing (`OpenTelemetry` / `Langfuse` / `Arize Phoenix`):** Records hierarchical **spans** for every request (`User Query -> Embed -> Vector Search -> Cross-Encoder Rerank -> Prompt Render -> LLM Call -> Tool Execution -> Guardrail`), capturing exact prompt versions, retrieved doc IDs, token counts, dollar cost, and latency percentiles (`p50 / p95 / p99`) per step.
 
 <KeyTakeaway title="Evals Are the Unit Tests of AI">
-  Never swap a model, adjust a chunk size, or rewrite a system prompt blindly. Run your <strong>Golden Eval Suite</strong> and inspect span traces so regressions are caught before users see them.
+  Never swap a foundation model, adjust chunk sizes, or edit a system prompt blindly. Run your <strong>Golden Eval Suite</strong> (combining deterministic checks with bias-mitigated LLM-as-a-Judge rubrics) in CI and inspect OpenTelemetry span traces so regressions are caught before users see them.
 </KeyTakeaway>
 
 ---
 
-## 4. Hands-On Lab: Data Drift Detector (PSI) & Automated Eval Suite
+## 4. Common Pitfalls & Production Trade-offs
+
+- **Training-Serving Skew From Separate Feature Code:** Writing SQL in training notebooks and reimplementing the same moving average in Python for the online microservice inevitably introduces subtle off-by-one window or null-handling bugs. A Feature Store eliminates this divergence.
+- **Data Drift Does Not Automatically Mean Model Failure:** A sudden spike in PSI might occur on a low-importance feature while accuracy holds steady—conversely, **Concept Drift** can tank business KPIs even when input feature distributions ($P(X)$) look completely unchanged! Monitor *both* input drift and downstream outcome metrics.
+- **Evaluating End-to-End Without Separating Retrieval vs. Generation:** If a RAG system answers poorly, end-to-end accuracy alone cannot tell you whether the retriever missed the document or the LLM hallucinated despite having the right context. Separate retrieval metrics (`Recall@K`, Context Precision) from generation metrics (Faithfulness).
+- **Zero-PII Logging Blindness vs. Compliance Risk:** Full prompt/response span traces are gold for debugging, yet logging raw customer SSNs or medical text violates privacy policies. Redact PII at ingestion before spans hit observability storage.
+
+---
+
+## 5. Hands-On Lab: Data Drift Detector (PSI) & Automated Eval Suite
 
 Run a **Population Stability Index (PSI)** drift detector and an automated **JSON + Faithfulness Eval Scorer** in Python!
 
@@ -100,7 +140,7 @@ for i, raw in enumerate(test_outputs, start=1):
 
 ---
 
-## 5. Knowledge Check
+## 6. Knowledge Check
 
 <QuizCard
   client:visible
@@ -114,4 +154,60 @@ for i, raw in enumerate(test_outputs, start=1):
   ]}
   correctIndex={1}
   explanation="When training pipelines (SQL/Spark) and online APIs (Python/Redis) compute features with separate code, subtle mismatches cause training-serving skew. A Feature Store unifies both."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-16-q2"
+  question="A fraud-detection model's input feature PSI remains below 0.05 (no input shift), yet chargeback losses spike because attackers discovered a new tactic using normal-looking transaction amounts. What happened?"
+  options={[
+    "Concept Drift: the conditional relationship P(Y | X) changed even though P(X) stayed stable, requiring fresh labels and retraining",
+    "Data Drift: the input feature histogram shifted dramatically",
+    "Training-serving skew from Docker container caching",
+    "Position bias in an LLM judge"
+  ]}
+  correctIndex={0}
+  explanation="When input distributions P(X) stay unchanged but the true relationship P(Y | X) shifts (new fraud behavior for the same input values), that is Concept Drift—invisible to input-only PSI checks."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-16-q3"
+  question="You use an LLM-as-a-Judge to compare Prompt v1 vs. Prompt v2 pairwise. How should you eliminate Position Bias in the judge's verdicts?"
+  options={[
+    "Always place Prompt v2 in Position A",
+    "Increase judge temperature to 1.8 so results are random",
+    "Remove all context from the judge prompt",
+    "Evaluate every pair twice in swapped order—(v1, v2) and (v2, v1)—and only record a win when the judge favors the same response in both orders"
+  ]}
+  correctIndex={3}
+  explanation="LLM judges often exhibit a systematic bias toward whichever candidate appears first (or second). Swapping positions and requiring order-consistent judgments cleanly neutralizes position bias."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-16-q4"
+  question="In a RAG system's Golden Evaluation suite, user satisfaction drops after changing chunking from 500 to 150 tokens. How does the RAG Triad help diagnose the root cause?"
+  options={[
+    "It automatically rewrites the chunking algorithm in Rust",
+    "It replaces all vector embeddings with BM25",
+    "Context Precision/Recall isolates whether the smaller chunks broke retrieval, while Faithfulness and Answer Relevance isolate whether the generator hallucinated despite having the right context",
+    "It doubles the Kubernetes replica count"
+  ]}
+  correctIndex={2}
+  explanation="Decomposing RAG evaluation into retrieval quality (Context Precision/Recall) and generation quality (Faithfulness and Answer Relevance) pinpoints whether a regression came from retrieval or prompting/generation."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-16-q5"
+  question="Before promoting a newly fine-tuned customer-support LLM to 100% of users, which deployment sequence lets you measure real-world latency and eval quality with zero user-facing risk first?"
+  options={[
+    "Switch 100% of production traffic immediately and check Twitter for complaints",
+    "Deploy in Shadow mode (mirror live requests silently to evaluate outputs and latency), then run a small Canary rollout with automated rollback thresholds",
+    "Train directly on live production traffic inside the serving pod",
+    "Skip CI Golden Evals to save API cost"
+  ]}
+  correctIndex={1}
+  explanation="Shadow deployments test real traffic patterns and latency with zero user impact, followed by gradual Canary rollouts guarded by automated SLO and guardrail rollback triggers."
 />

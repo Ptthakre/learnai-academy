@@ -20,50 +20,134 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. Uninformed vs. Informed Search
 
-Long before neural networks existed, AI solved navigation, scheduling, and puzzle solving by modeling problems as a **State Graph**—nodes are states, edges are actions—and searching for a path from `Start` to `Goal`.
+Long before neural networks existed, AI solved navigation, scheduling, and puzzle solving by modeling problems as a **State Graph**—nodes are world states, edges are valid actions with transition costs—and systematically searching for a path from `Start` to `Goal`.
+
+### Mental Model: The Blindfolded Explorer vs. The Explorer With a Compass
+
+Imagine navigating an unfamiliar city to reach a train station:
+- **Uninformed (Blind) Search** is like walking without a compass or map—you can only tell whether you have arrived once you step into the station. You must explore methodically outward so you do not miss it.
+- **Informed (Heuristic) Search** hands you a compass pointing toward the station's coordinates plus an estimate of straight-line distance remaining ($h(n)$). You still track how far you have actually walked ($g(n)$), so you do not get tricked into walking into a river just because it points straight at the station.
 
 ### Uninformed (Blind) Search
-Knows nothing about how close any node is to the goal:
-- **Breadth-First Search (BFS):** Uses a FIFO Queue; explores level-by-level. **Guaranteed shortest path** when all step costs are equal, but uses $O(b^d)$ memory.
-- **Depth-First Search (DFS):** Uses a LIFO Stack; dives all the way down one branch before backtracking. Tiny $O(b \cdot d)$ memory, yet can get trapped in deep sub-optimal branches.
-- **Uniform Cost Search (UCS / Dijkstra):** Always expands the node with the lowest cumulative path cost $g(n)$. Optimal for weighted graphs where step costs differ.
+Knows nothing about how close any node is to the goal beyond checking `is_goal(n)`:
+
+| Algorithm | Data Structure | Optimal? | Time Complexity | Space Complexity | Best Use Case |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **BFS** | FIFO Queue | Yes (unit costs) | $O(b^d)$ | $O(b^d)$ | Shallowest hop count on unweighted graphs |
+| **DFS** | LIFO Stack | No | $O(b^m)$ | $O(b \cdot m)$ | Memory-constrained traversal, topological/cycle checks |
+| **Iterative Deepening (IDDFS)** | DFS + depth limit | Yes (unit costs) | $O(b^d)$ | $O(b \cdot d)$ | Unknown depth with tight RAM budget |
+| **Uniform Cost Search (UCS)** | Min-Heap on $g(n)$ | Yes ($c \ge 0$) | $O(b^{1 + \lfloor C^*/\epsilon \rfloor})$ | $O(b^{1 + \lfloor C^*/\epsilon \rfloor})$ | Weighted graphs (road networks, latency routing) |
+
+Here $b$ is the branching factor, $d$ is the depth of the shallowest solution, $m$ is maximum tree depth, $C^*$ is optimal solution cost, and $\epsilon$ is the minimum positive edge cost.
+
+- **Breadth-First Search (BFS):** Expands every node at depth $1$, then depth $2$, and so on. Because it expands in strict hop-order, the first time it pops the goal, it has found the shortest path in number of edges—but storing the frontier costs exponential memory $O(b^d)$.
+- **Depth-First Search (DFS):** Dives straight down one branch until it hits a leaf or dead end, then backtracks. Its stack only holds the current path and siblings ($O(b \cdot m)$ memory), yet it can get trapped in infinite cycles unless you track visited states, or return a suboptimal long detour.
+- **Uniform Cost Search (UCS / Dijkstra):** Always pops the node with the lowest cumulative path cost $g(n)$ so far. When edge weights vary (e.g., highway vs. dirt road), BFS fails because fewer hops can cost more; UCS stays exact as long as all edge costs are non-negative.
 
 ### Informed (Heuristic) Search
-Uses a **heuristic function $h(n)$** estimating the remaining cost from node $n$ to the goal (e.g., straight-line Manhattan or Euclidean distance on a map):
-- **Greedy Best-First Search:** Expands whatever looks closest to the goal ($f(n) = h(n)$). Fast, but ignores distance already traveled—so it can take crooked dead-ends and is **not optimal**.
-- **A* Search ($f(n) = g(n) + h(n)$):** Combines **actual cost so far $g(n)$** + **estimated remaining cost $h(n)$**.
-  - **Admissible Heuristic:** Never *overestimates* true remaining distance ($0 \le h(n) \le h^*(n)$)—guarantees A* finds the **exact optimal path**!
-  - **Consistent (Monotonic) Heuristic:** Satisfies the triangle inequality $h(n) \le c(n, n') + h(n')$, ensuring the first time A* pops a node from the priority queue, its shortest path is already finalized.
+Uses a **heuristic function $h(n)$** estimating the remaining cost from node $n$ to the goal (e.g., Manhattan distance $|x_1 - x_2| + |y_1 - y_2|$ on a 4-way grid, or Euclidean distance $\sqrt{\Delta x^2 + \Delta y^2}$ when diagonal movement is allowed):
+
+- **Greedy Best-First Search:** Expands whatever node minimizes $f(n) = h(n)$. It sprints straight toward the goal, making it fast on open maps, but because it ignores $g(n)$ (cost already paid), it easily walks into U-shaped traps and is **not optimal**.
+- **A\* Search ($f(n) = g(n) + h(n)$):** Balances **actual cost paid so far $g(n)$** against **estimated remaining cost $h(n)$**.
+  - **Admissible Heuristic:** Never *overestimates* true remaining cost $h^*(n)$: $0 \le h(n) \le h^*(n)$. Why does admissibility guarantee optimality? Suppose a suboptimal goal node $G_2$ with cost $g(G_2) &gt; C^*$ sits in the priority queue, while some node $n$ on an optimal path to $G^*$ is still waiting. Because $h$ never overestimates, $f(n) = g(n) + h(n) \le g(n) + h^*(n) = C^* &lt; g(G_2) = f(G_2)$, so A\* is mathematically forced to expand $n$ before ever popping $G_2$!
+  - **Consistent (Monotonic) Heuristic:** Satisfies the triangle inequality $h(n) \le c(n, n') + h(n')$ for every edge $(n, n')$. Consistency implies admissibility and guarantees that $f(n)$ never decreases along any path—meaning the *very first time* A\* pops a node from the priority queue, its shortest path $g(n)$ is finalized and never needs re-opening (crucial for graph search).
+
+### Worked Step-by-Step Walkthrough: Tracing A\* on a Weighted Graph
+
+Consider a tiny road graph from **S** to **G**:
+- Edges: `S -> A` (cost $2$), `S -> B` (cost $1$), `A -> G` (cost $4$), `B -> C` (cost $2$), `C -> G` (cost $1$).
+- Heuristic estimates $h(n)$: $h(S)=4, h(A)=3, h(B)=2, h(C)=1, h(G)=0$.
+- Notice $h$ is admissible: true remaining costs are $h^*(S)=4$ via `S -> B -> C -> G` ($1+2+1=4$), $h^*(A)=4$, $h^*(B)=3$, $h^*(C)=1$, and $h^*(G)=0$—so $h(n) \le h^*(n)$ holds at every node.
+
+Let's trace the Min-Heap priority queue `(f, g, node)` step-by-step:
+
+| Step | Popped Node | $g(n)$ | $h(n)$ | $f(n)=g+h$ | Newly Pushed / Updated Neighbors | Priority Queue State (Sorted by $f$) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Init | — | — | — | — | Push `S` with $f = 0 + 4 = 4$ | `[(4, 0, S)]` |
+| 1 | `S` | $0$ | $4$ | $4$ | `A`: $g=2, f=2+3=5$; `B`: $g=1, f=1+2=3$ | `[(3, 1, B), (5, 2, A)]` |
+| 2 | `B` | $1$ | $2$ | $3$ | `C`: $g=1+2=3, f=3+1=4$ | `[(4, 3, C), (5, 2, A)]` |
+| 3 | `C` | $3$ | $1$ | $4$ | `G`: $g=3+1=4, f=4+0=4$ | `[(4, 4, G), (5, 2, A)]` |
+| 4 | `G` | $4$ | $0$ | $4$ | **Goal popped!** Optimal cost = $4$ | `[(5, 2, A)]` |
+
+Notice how A\* never even had to expand `A`! Even though `S -> A -> G` looks tempting on the first hop, `A` has $f = 5$, while the true optimal path `S -> B -> C -> G` stays at $f \le 4$ all the way to the goal.
+
+<KeyTakeaway title="Heuristic Dominance: Smarter Heuristics Cut Search Exponentially">
+  If two admissible heuristics satisfy $h_2(n) \ge h_1(n)$ for all nodes $n$, then $h_2$ <strong>dominates</strong> $h_1$ and will expand fewer (or equal) nodes—never more! For example, Manhattan distance dominates Euclidean distance on a 4-directional grid, and both dominate $h(n) = 0$ (which reduces A* back to Uniform Cost Search).
+</KeyTakeaway>
 
 ---
 
 ## 2. Adversarial Search & Game Theory
 
-When an opponent is actively trying to beat you (Chess, Go, Auctions, Cybersecurity):
+When an intelligent opponent is actively trying to minimize your score (Chess, Go, Checkers, Auctions, Cybersecurity defense), transition outcomes are no longer passive—every other ply belongs to an adversary.
 
-- **Minimax Algorithm:** Assumes your opponent plays optimally. **MAX** maximizes your score; **MIN** minimizes it, backing scores up from terminal game states.
-- **Alpha-Beta Pruning:** Tracks best guaranteed MAX score ($\alpha$) and MIN score ($\beta$). The instant a branch proves worse than an already guaranteed option, prune the entire subtree—cutting search depth requirements in **half** without changing the final move!
-- **Monte Carlo Tree Search (MCTS):** Instead of scanning every move exhaustively (impossible in Go's $10^{170}$ board states!), runs four repeating phases—**Selection (UCB1)** $\to$ **Expansion** $\to$ **Simulation / Value Eval** $\to$ **Backpropagation**—powering **AlphaGo / AlphaZero** and modern LLM tree-search reasoning!
-- **Nash Equilibrium:** A multi-agent strategy profile where **no player can improve their payoff by unilaterally changing their own strategy**—fundamental to multi-agent AI, auction design, and GAN training dynamics.
+### Minimax & Alpha-Beta Pruning
+- **Minimax Algorithm:** Assumes your opponent plays perfectly. **MAX** nodes pick the child with the highest backed-up utility; **MIN** nodes pick the child with the lowest utility. Time complexity is $O(b^d)$ where $d$ is search depth (e.g., for Chess $b \approx 35$, searching 8 ply deep hits $35^8 \approx 2.25 \times 10^{12}$ states!).
+- **Alpha-Beta Pruning:** Tracks two bounds down the recursion stack:
+  - $\alpha$ = the highest score **MAX** is already guaranteed along the path to the root (starts at $-\infty$).
+  - $\beta$ = the lowest score **MIN** is already guaranteed along the path to the root (starts at $+\infty$).
+  - Whenever $\alpha \ge \beta$, the current subtree **cannot possibly affect the final choice** and is pruned immediately. With ideal move ordering, Alpha-Beta reduces complexity from $O(b^d)$ to $O(b^{d/2})$—effectively **doubling the reachable lookahead depth** for the exact same compute budget and returning the *identical* Minimax move!
+
+### Worked Walkthrough: Tracing Alpha-Beta Pruning
+
+Suppose **MAX** moves at the root, **MIN** responds at depth 1, and leaf utilities are evaluated from left to right:
+- Left MIN branch (`M1`) has leaf children `[3, 5]`.
+- Right MIN branch (`M2`) has leaf children `[2, 9]`.
+
+Let's trace the bounds $(\alpha, \beta)$ step-by-step:
+1. Root `MAX` starts with $\alpha = -\infty, \beta = +\infty$ and descends into `M1`.
+2. `M1` (a MIN node) checks leaf `3`: $\beta = \min(+\infty, 3) = 3$. Next checks leaf `5`: $\beta = \min(3, 5) = 3$. `M1` returns `3` to Root `MAX`.
+3. Root `MAX` updates its guaranteed floor: $\alpha = \max(-\infty, 3) = 3$.
+4. Root `MAX` descends into `M2`, passing down $(\alpha = 3, \beta = +\infty)$.
+5. `M2` (a MIN node) checks its **first leaf `2`**: `M2` updates $\beta = \min(+\infty, 2) = 2$.
+6. **Cutoff check:** Now $\alpha = 3 \ge \beta = 2$! Why can we prune leaf `9` immediately? Because `M2` is a MIN node and can already force a score of at most `2`. Root `MAX` already has `3` guaranteed from `M1`, so `MAX` will *never* pick `M2` regardless of whether leaf `9` were `9` or `900`!
+
+### Monte Carlo Tree Search (MCTS) & Nash Equilibrium
+- **Monte Carlo Tree Search (MCTS):** In games like Go ($b \approx 250$, $10^{170}$ legal states) or open-ended reasoning trees, evaluating every branch to a heuristic horizon is hopeless. MCTS builds an asymmetric search tree focused on promising lines via four repeating phases:
+  1. **Selection:** Starting from root, pick child maximizing **UCB1** (Upper Confidence Bound for Trees):
+     $$\text{UCB1}(i) = \bar{v}_i + C \sqrt{\frac{\ln N_{\text{parent}}}{n_i}}$$
+     where $\bar{v}_i$ is average win/value rate (**exploitation**), $n_i$ is visits to child $i$, $N_{\text{parent}}$ is parent visits, and $C$ controls **exploration** of rarely visited moves.
+  2. **Expansion:** Add one or more unvisited child moves to the leaf node.
+  3. **Simulation (or Neural Value Eval):** Run a fast rollout to a terminal state (classical MCTS) or query a learned **Value Network** (AlphaZero).
+  4. **Backpropagation:** Walk back up the selected path, incrementing $n_i$ and updating $\bar{v}_i$ with the outcome.
+- **Worked UCB1 Example:** Suppose a node has $N_{\text{parent}} = 100$ visits ($\ln 100 \approx 4.61$) and $C = 1.4$. Move A has $\bar{v}_A = 0.65$ over $n_A = 80$ visits; Move B has $\bar{v}_B = 0.50$ over $n_B = 5$ visits:
+  - $\text{UCB1}(A) = 0.65 + 1.4\sqrt{4.61 / 80} = 0.65 + 0.34 = 0.99$
+  - $\text{UCB1}(B) = 0.50 + 1.4\sqrt{4.61 / 5} = 0.50 + 1.34 = 1.84$
+  MCTS picks Move B next because its uncertainty bonus ($1.34$) outweighs Move A's small empirical lead!
+- **Nash Equilibrium:** In multi-agent or non-zero-sum games (like Prisoner's Dilemma, traffic routing, or auction bidding), a strategy profile $(s_1^*, \dots, s_k^*)$ is a **Nash Equilibrium** if **no player can increase their expected payoff by unilaterally changing only their own strategy**. In AI, Nash equilibria anchor multi-agent reinforcement learning (MARL), poker solvers (CFR), and GAN generator-discriminator dynamics.
 
 ---
 
 ## 3. Constraint Satisfaction, Logic & Probabilistic Graphs
 
-- **Propositional Logic:** Boolean variables (`A AND B -> C`) combined with truth-preserving inference rules.
-- **First-Order Logic (FOL):** Adds objects, predicates, and quantifiers (`∀x Human(x) -> Mortal(x)`), enabling expressive relational reasoning.
-- **SAT Solvers (Boolean Satisfiability):** Modern CDCL SAT/SMT solvers verify hardware chips, airline crew schedules, and software correctness across millions of Boolean clauses.
-- **Bayesian Belief Networks (DAGs):** Directed Acyclic Graphs encoding **causal and conditional probability dependencies** ($P(\text{WetGrass} \mid \text{Rain}, \text{Sprinkler})$), letting AI reason cleanly under partial observations without exponential joint tables.
+Not every AI problem is about spatial paths or board games. Scheduling flights, verifying silicon chips, and diagnosing faults require **symbolic constraints** and **uncertain causal inference**.
+
+- **Propositional Logic:** Reasons over atomic Boolean variables (`Rain -> WetRoad`) using sound rules like *Modus Ponens* and *Resolution*.
+- **First-Order Logic (FOL):** Adds objects, relations/predicates, and quantifiers (`∀x Human(x) -> Mortal(x)`), letting a single rule generalize across millions of entities instead of repeating propositional clauses for every person.
+- **SAT & SMT Solvers:** Modern **CDCL (Conflict-Driven Clause Learning)** SAT solvers convert constraints into Conjunctive Normal Form (CNF) and learn new "conflict clauses" whenever a variable assignment hits a contradiction—allowing industrial solvers (like Z3) to resolve millions of clauses for chip verification, compiler optimization, and airline crew rostering.
+- **Bayesian Belief Networks (DAGs):** A Directed Acyclic Graph where nodes are random variables and edges represent direct causal dependencies. Instead of storing an intractable $2^N$ full joint distribution table over $N$ binary variables, each node only stores its local **Conditional Probability Table (CPT)** given its parents:
+  $$P(X_1, \dots, X_N) = \prod_{i=1}^{N} P(X_i \mid \text{Parents}(X_i))$$
+  - **Worked Bayes Example:** Suppose $P(\text{Rain}=T) = 0.2$, and given Rain, $P(\text{Traffic}=T \mid \text{Rain}=T) = 0.8$ while $P(\text{Traffic}=T \mid \text{Rain}=F) = 0.1$. By Bayes' Rule, if you observe heavy traffic, the posterior probability of rain jumps from $20\%$ to:
+    $$P(\text{Rain}=T \mid \text{Traffic}=T) = \frac{0.8 \times 0.2}{0.8 \times 0.2 + 0.1 \times 0.8} = \frac{0.16}{0.24} \approx 66.7\%$$
 
 <KeyTakeaway title="Why Classical Search Matters Even in the LLM Era">
-  Modern reasoning models (and AlphaProof / AlphaCode) explicitly fuse <strong>neural intuition</strong> (to propose promising steps) with <strong>A* / MCTS tree search and formal verifiers</strong> to solve math, coding, and planning problems far beyond pure single-pass guessing.
+  Modern reasoning models (such as OpenAI o1/o3, DeepSeek-R1, and DeepMind AlphaProof) explicitly fuse <strong>neural intuition</strong> (which proposes plausible next steps or estimates value) with <strong>A* / MCTS tree search and formal verifiers</strong> to solve math, coding, and planning problems far beyond pure single-pass guessing.
 </KeyTakeaway>
 
 ---
 
-## 4. Hands-On Lab: BFS vs. A* Pathfinding in Python
+## 4. Common Pitfalls & Trade-offs
 
-Watch **BFS** blindly flood every cell around an obstacle wall while **A\*** uses a Manhattan distance heuristic $h(n)$ to steer directly toward the goal with far fewer explored nodes!
+1. **Inadmissible Heuristics Silently Break A\* Optimality:** Multiplying $h(n)$ by $1.5$ ("Weighted A\*") makes search dramatically faster on large maps, *but* it violates admissibility—meaning A\* can return a path up to $1.5\times$ longer than optimal. Only use inflated heuristics intentionally when bounded suboptimality is acceptable.
+2. **Re-visiting Nodes Without Cycle/Best-$g$ Tracking:** In graph search (as opposed to tree search), forgetting a `visited` set in BFS/DFS causes infinite loops on cycles, and forgetting to check `new_g &lt; best_g[neighbor]` in A\* or UCS causes stale suboptimal entries to clutter the priority queue.
+3. **Poor Move Ordering Ruins Alpha-Beta Speedups:** Alpha-Beta pruning only hits $O(b^{d/2})$ when the strongest moves (captures, checks, killer moves) are searched first. If the worst moves are ordered first, Alpha-Beta prunes nothing and degrades back to full $O(b^d)$ Minimax.
+4. **Treating Correlation as Causation in Bayesian Networks:** Reversing an arrow in a DAG changes conditional independence assumptions (e.g., *common cause* `Rain -> {Traffic, WetGrass}` makes Traffic and WetGrass independent given Rain, whereas a *collider* `{Rain, Sprinkler} -> WetGrass` creates dependency between Rain and Sprinkler once WetGrass is observed—the "explaining away" effect!).
+
+---
+
+## 5. Hands-On Lab: BFS vs. A\* Pathfinding in Python
+
+Watch **BFS** blindly flood every cell around an obstacle wall while **A\*** uses a Manhattan distance heuristic $h(n)$ to steer directly toward the goal with far fewer explored nodes! Try editing the grid or swapping `manhattan` for `lambda a, b: 0` inside the lab to verify that A\* with $h=0$ behaves identically to BFS/UCS.
 
 <WasmPythonRepl
   client:visible
@@ -137,7 +221,7 @@ print(f"A*  (Manhattan)  : shortest_steps = {astar_dist} | nodes_explored = {ast
 
 ---
 
-## 5. Knowledge Check
+## 6. Knowledge Check
 
 <QuizCard
   client:visible
@@ -151,4 +235,60 @@ print(f"A*  (Manhattan)  : shortest_steps = {astar_dist} | nodes_explored = {ast
   ]}
   correctIndex={1}
   explanation="An admissible heuristic satisfies 0 <= h(n) <= h*(n), meaning it never overestimates remaining cost. This guarantees A* will never discard a truly optimal path prematurely."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-05-q2"
+  question="In a weighted road network where step costs vary between 1 and 50 minutes, you run standard BFS from Start to Goal. What happens?"
+  options={[
+    "BFS returns the path with the fewest edges (hops), which may have a higher total minute cost than an alternative route",
+    "BFS guarantees the minimum total minute cost on any weighted graph",
+    "BFS automatically switches to a priority queue when edges have weights",
+    "BFS uses O(b * d) memory regardless of branching factor"
+  ]}
+  correctIndex={0}
+  explanation="Standard BFS expands nodes strictly by edge count (depth), ignoring edge weights. A 2-hop highway detour of 100 minutes would be chosen before a 3-hop path totaling 15 minutes. Uniform Cost Search (Dijkstra) is required for optimal weighted paths."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-05-q3"
+  question="During Alpha-Beta pruning, a MAX node has already secured alpha = 6 from its first child. It now inspects a second child (a MIN node), whose first leaf evaluates to 4. What happens next?"
+  options={[
+    "MAX updates alpha to 4 and continues exploring the remaining leaves",
+    "Alpha-Beta returns a different move than full Minimax because it skipped nodes",
+    "The MIN node sets beta = 4, sees alpha >= beta (6 >= 4), and immediately prunes its remaining unexplored leaves",
+    "The MIN node must still evaluate all sibling leaves in case one is larger than 6"
+  ]}
+  correctIndex={2}
+  explanation="Because the second child is a MIN node, seeing a leaf of 4 guarantees MIN can force a score of at most 4 (beta = 4). Since MAX already has 6 guaranteed from the first child (alpha = 6 >= beta = 4), MAX will never choose this second branch—so all remaining leaves under it can be pruned safely without changing the Minimax result."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-05-q4"
+  question="In Monte Carlo Tree Search (MCTS), why does the UCB1 selection formula include the term C * sqrt(ln(N_parent) / n_i)?"
+  options={[
+    "To force MCTS to behave identically to Depth-First Search",
+    "To penalize moves that lead to a win so every game ends in a draw",
+    "To eliminate the need for backpropagation after rollouts",
+    "To balance exploitation of high-win-rate moves with exploration of rarely visited branches whose uncertainty is still high"
+  ]}
+  correctIndex={3}
+  explanation="The first term (v_bar_i) exploits moves with strong average outcomes, while the second term shrinks as n_i grows—giving under-visited children an exploration bonus so promising lines are not overlooked due to a small initial sample."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-05-q5"
+  question="In a Bayesian Belief Network with collider structure Rain -> WetGrass <- Sprinkler (where Rain and Sprinkler are independent causes), what happens if you observe WetGrass = True and learn that Sprinkler = False?"
+  options={[
+    "Rain becomes independent of Sprinkler and stays at its prior probability",
+    "The probability of Rain increases via 'explaining away' because WetGrass needs an active cause",
+    "The DAG develops a directed cycle between Rain and Sprinkler",
+    "P(Rain | WetGrass=True, Sprinkler=False) drops to 0"
+  ]}
+  correctIndex={1}
+  explanation="In a v-structure (collider) A -> C <- B, conditioning on the common effect C couples its two otherwise independent causes A and B. Observing WetGrass=True and ruling out Sprinkler=False 'explains away' the sprinkler and raises the posterior probability that it rained."
 />

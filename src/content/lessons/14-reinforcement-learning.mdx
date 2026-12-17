@@ -20,48 +20,120 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. RL Fundamentals: Markov Decision Processes (MDPs)
 
-In Supervised Learning, a model gets instant labeled answers. In **Reinforcement Learning (RL)**, an **Agent** interacts with an uncertain **Environment** over time—and a choice made now might only pay off 50 steps later!
+In Supervised Learning, a model receives instant ground-truth labels on independent examples. In **Reinforcement Learning (RL)**, an **Agent** interacts sequentially with an uncertain **Environment**: actions alter future states, feedback is often sparse or delayed, and data arrives only from the agent's own behavior (**credit assignment problem**).
 
-Every RL problem is modeled as a **Markov Decision Process (MDP)** tuple $(S, A, P, R, \gamma)$:
-- **State ($s \in S$):** Current snapshot of the world (board layout, robot joint angles, prompt prefix). *Markov property:* the current state contains all info needed to predict the future.
-- **Action ($a \in A$):** Choice made by the agent (`move_left`, `emit_token`).
-- **Transition Dynamics ($P(s' \mid s, a)$):** How the environment moves to next state $s'$.
-- **Reward ($r = R(s, a)$):** Scalar feedback signal (`+10` for reaching goal, `-1` per wasted step).
-- **Discount Factor ($\gamma \in [0, 1)$):** Balances immediate rewards vs. long-term future rewards ($G_t = r_t + \gamma r_{t+1} + \gamma^2 r_{t+2} + \dots$).
+Every RL task is formalized as a **Markov Decision Process (MDP)** tuple $(S, A, P, R, \gamma)$:
+- **State ($s \in S$):** Complete sufficient snapshot of the world (robot joint velocities, board layout, token prefix). Under the **Markov property**, $P(s_{t+1} \mid s_t, a_t, s_{t-1}, \dots) = P(s_{t+1} \mid s_t, a_t)$—the current state holds all information needed to predict the future.
+- **Action ($a \in A$):** Decision emitted by the agent (discrete like `turn_left` or continuous like joint torque $[-1.0, +1.0]$).
+- **Transition Dynamics ($P(s' \mid s, a)$):** Probability distribution over next states $s'$. In **model-free RL**, the agent never knows $P$ explicitly and learns strictly by sampling trajectories.
+- **Reward ($r = R(s, a, s')$):** Scalar feedback at each transition (`+10` goal, `-10` hazard, `-0.5` step cost).
+- **Discount Factor ($\gamma \in [0, 1)$):** Weights immediate vs. future rewards in the **discounted return**:
+
+$$G_t = \sum_{k=0}^{\infty} \gamma^k r_{t+k} = r_t + \gamma r_{t+1} + \gamma^2 r_{t+2} + \dots$$
+
+Setting $\gamma = 0$ makes the agent completely myopic; setting $\gamma = 0.99$ encourages long-horizon planning while keeping infinite sums bounded.
 
 ### Policies, Value Functions & Exploration vs. Exploitation
-- **Policy ($\pi(a \mid s)$):** The agent's strategy mapping states to action probabilities.
-- **State-Value $V^\pi(s)$ & Action-Value $Q^\pi(s, a)$:** Expected total discounted return starting from state $s$ (and taking action $a$) following policy $\pi$.
-- **Exploration vs. Exploitation:** Should the agent exploit the best path it already knows, or explore untried actions that *might* yield higher reward? Solved via **$\epsilon$-greedy** (random action with probability $\epsilon$), **UCB (Upper Confidence Bound)**, or **Entropy Bonuses**.
+- **Policy ($\pi(a \mid s)$):** Maps states to a distribution over actions.
+- **State-Value $V^\pi(s)$:** Expected return starting in state $s$ and following $\pi$ thereafter: $V^\pi(s) = \mathbb{E}_\pi[G_t \mid S_t = s]$.
+- **Action-Value $Q^\pi(s, a)$:** Expected return taking action $a$ in state $s$, then following $\pi$: $Q^\pi(s, a) = \mathbb{E}_\pi[G_t \mid S_t = s, A_t = a]$. Notice $V^\pi(s) = \sum_a \pi(a \mid s) Q^\pi(s, a)$.
+- **Exploration vs. Exploitation:** Purely exploiting the highest-known action risks getting trapped in a mediocre local optimum forever; purely exploring wastes reward. Practical solutions include **$\epsilon$-greedy** (random action with probability $\epsilon$, often annealed over time), **UCB (Upper Confidence Bound)** (bonus proportional to uncertainty), and **Entropy Regularization** (rewarding stochasticity so policies do not collapse prematurely).
 
 ---
 
-## 2. The Bellman Equation
+## 2. The Bellman Equations & Worked Backup Example
 
-The cornerstone of RL decomposes long-term value recursively into **immediate reward + discounted value of the next state**:
+The **Bellman Optimality Equation** expresses the recursive self-consistency of optimal values—breaking a multi-step horizon into **one immediate reward plus the discounted optimal value of the next state**:
 
 $$Q^*(s, a) = \mathbb{E}\left[ r + \gamma \max_{a'} Q^*(s', a') \mid s, a \right]$$
 
-That single recursive insight powers **Dynamic Programming**, **Temporal Difference (TD) Learning**, and **Q-Learning**!
+$$V^*(s) = \max_a Q^*(s, a)$$
+
+### Worked Calculation: One-Step TD / Bellman Backup
+Consider a 5-state corridor `[0: Trap (-10), 1, 2 (Start), 3, 4: Treasure (+10)]` with $\gamma = 0.9$, learning rate $\alpha = 0.5$, and step penalty $r = -0.5$. Suppose our current Q-table estimates for State 2 and State 3 are:
+- $Q(2, \text{Right}) = 1.00$
+- $Q(3, \text{Left}) = 0.50$, $Q(3, \text{Right}) = 10.00$
+
+Now the agent stands in **State 2**, takes **Right**, lands in **State 3**, and receives $r = -0.5$:
+1. **Best next-state value:** $\max_{a'} Q(3, a') = \max(0.50, 10.00) = 10.00$
+2. **TD Target:** $y = r + \gamma \max_{a'} Q(3, a') = -0.5 + 0.9 \times 10.00 = \mathbf{8.50}$
+3. **TD Error ($\delta$):** $\delta = y - Q(2, \text{Right}) = 8.50 - 1.00 = \mathbf{7.50}$
+4. **Q-Learning Update:**
+   $$Q(2, \text{Right}) \leftarrow 1.00 + 0.5 \times 7.50 = \mathbf{4.75}$$
+
+Notice how reward information propagates **backward** one state per episode—from the treasure at State 4 into State 3, then into State 2—without needing to know the environment's transition matrix!
 
 ---
 
-## 3. Core RL Algorithms: Value, Policy & Actor-Critic
+## 3. Core RL Algorithms: Value-Based, Policy Gradients & Actor-Critic
 
-| Family | Algorithms | How It Works | Best For |
-| :--- | :--- | :--- | :--- |
-| **Value-Based** | **Q-Learning**, **DQN** | Learns $Q(s, a)$ via Bellman updates ($Q \leftarrow Q + \alpha [r + \gamma \max_{a'} Q(s',a') - Q]$) and acts greedily. **DQN** approximates $Q$ with a deep neural net + **Experience Replay** + **Target Network**. | Discrete actions (Atari games, grid routing). |
-| **Policy Gradient** | **REINFORCE** | Directly optimizes parameterized policy $\pi_\theta(a \mid s)$ via gradient ascent $\nabla_\theta J = \mathbb{E}[\nabla_\theta \log \pi_\theta(a\mid s) \cdot G_t]$—increasing probability of high-return actions. | Continuous actions & stochastic policies, though high gradient variance. |
-| **Actor–Critic** | **A2C / A3C** | Combines an **Actor** (policy $\pi_\theta$) with a **Critic** (value baseline $V_\phi(s)$) to compute low-variance **Advantage** $A = Q - V$. | Faster, steadier convergence than raw REINFORCE. |
-| **Trust-Region / Off-Policy** | **PPO**, **SAC** | **PPO (Proximal Policy Optimization)** clips policy updates so one noisy batch never wrecks the policy (**standard in RLHF & robotics**). **SAC (Soft Actor-Critic)** maximizes **Reward + Policy Entropy**, encouraging robust exploration in continuous control! | Robotics, continuous control, LLM RLHF alignment. |
+### Value-Based RL: Q-Learning, SARSA & DQN
+- **Q-Learning (Off-Policy TD):** Updates toward $\max_{a'} Q(s', a')$ regardless of which exploratory action the agent actually takes next. That means it learns the *optimal* greedy policy even while behaving $\epsilon$-greedily.
+- **SARSA (On-Policy TD):** Updates toward $Q(s', a')$ for the action $a'$ actually sampled by the current policy. Near a cliff or trap, SARSA learns a safer path away from the edge because it accounts for its own $\epsilon$ exploration mistakes!
+- **DQN (Deep Q-Network):** Replaces the Q-table with a neural network $Q_\theta(s, a)$ for high-dimensional inputs like pixels. Training a neural Q-function naively diverges due to correlated samples and moving targets; DQN stabilizes training via two mechanisms:
+  1. **Experience Replay Buffer:** Stores past transitions $(s, a, r, s', \text{done})$ and samples random mini-batches to break temporal correlation.
+  2. **Frozen Target Network ($Q_{\theta^-}$):** Computes Bellman targets $r + \gamma \max_{a'} Q_{\theta^-}(s', a')$ using weights synced periodically so the target stops shifting on every gradient step.
+
+### Policy Gradient Methods: REINFORCE & Baseline Subtraction
+Value-based methods struggle in **continuous action spaces** (e.g., robotic joint angles, where $\max_a Q(s, a)$ requires non-convex optimization at every step). **Policy Gradients** directly parameterize $\pi_\theta(a \mid s)$ and perform gradient ascent on expected return $J(\theta)$ using the **log-derivative trick**:
+
+$$\nabla_\theta J(\theta) = \mathbb{E}_{\tau \sim \pi_\theta}\left[ \sum_{t=0}^T \nabla_\theta \log \pi_\theta(a_t \mid s_t) \, G_t \right]$$
+
+Intuitively, if trajectory return $G_t$ is high, push up the log-probability of the actions taken. Because raw returns $G_t$ vary wildly across episodes, **REINFORCE** suffers from extreme gradient variance. Subtracting a state-dependent baseline $b(s_t) \approx V(s_t)$ leaves the expected gradient unbiased while slashing variance!
+
+### Actor-Critic & Generalized Advantage Estimation (GAE)
+**Actor-Critic** methods (**A2C / A3C**) pair two neural networks:
+- **Actor ($\pi_\theta(a \mid s)$):** Chooses actions and updates via policy gradients.
+- **Critic ($V_\phi(s)$):** Learns expected return from state $s$ via TD error, supplying the **Advantage**:
+
+$$A(s_t, a_t) = Q(s_t, a_t) - V(s_t) \approx r_t + \gamma V_\phi(s_{t+1}) - V_\phi(s_t)$$
+
+Positive advantage ($A &gt; 0$) means action $a_t$ outperformed the Critic's average expectation at $s_t$; negative advantage ($A &lt; 0$) suppresses that action. **GAE ($\text{GAE}(\lambda)$)** blends 1-step TD errors and multi-step Monte Carlo returns via $\lambda \in [0, 1]$ to tune the bias-variance trade-off cleanly.
+
+### PPO (Proximal Policy Optimization) — Standard for Robotics & RLHF
+With standard policy gradients, one noisy batch with a slightly too-large learning rate can push $\pi_\theta$ into a terrible region where subsequent collected trajectories yield garbage data, causing irreversible **policy collapse**.
+
+**PPO** solves this by constraining how far the new policy $\pi_\theta$ can move from the data-collecting old policy $\pi_{\theta_{\text{old}}}$. Define the probability ratio $r_t(\theta) = \frac{\pi_\theta(a_t \mid s_t)}{\pi_{\theta_{\text{old}}}(a_t \mid s_t)}$. PPO maximizes the **clipped surrogate objective**:
+
+$$L^{\text{CLIP}}(\theta) = \mathbb{E}_t \left[ \min\left( r_t(\theta) \hat{A}_t,\; \text{clip}(r_t(\theta),\, 1 - \epsilon,\, 1 + \epsilon) \hat{A}_t \right) \right]$$
+
+typically with $\epsilon = 0.2$:
+- When $\hat{A}_t &gt; 0$ (good action), increasing $r_t(\theta)$ beyond $1 + \epsilon$ stops giving extra reward—preventing over-confident probability spikes.
+- When $\hat{A}_t &lt; 0$ (bad action), decreasing $r_t(\theta)$ below $1 - \epsilon$ is clipped—preventing catastrophic collapse.
+
+In **LLM RLHF** (Module 12), PPO adds a **KL-divergence penalty** $-\beta \, \text{KL}(\pi_\theta \parallel \pi_{\text{ref}})$ to the reward so the model improves helpfulness without drifting into gibberish that exploits reward-model quirks.
+
+### Soft Actor-Critic (SAC) — Sample-Efficient Continuous Control
+While PPO is **on-policy** (discards old rollout data after a few epochs, making it sample-hungry), **SAC** is an **off-policy** Actor-Critic algorithm that reuses a large Replay Buffer and maximizes **Expected Return + Policy Entropy**:
+
+$$J(\pi) = \sum_t \mathbb{E}_{(s_t, a_t) \sim \rho_\pi}\left[ r(s_t, a_t) + \alpha \mathcal{H}(\pi(\cdot \mid s_t)) \right]$$
+
+Combined with **clipped double Q-learning** (taking $\min(Q_1, Q_2)$ to cure Q-value overestimation), SAC explores multiple viable paths simultaneously and excels on real-world robotic manipulation where environment interactions are expensive.
+
+| Algorithm | Policy Type | Action Space | Sample Efficiency | Core Stability Mechanism | Best Use Cases |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Q-Learning / DQN** | Off-policy Value | Discrete | High (Replay Buffer) | Replay Buffer + Frozen Target Network | Games, discrete routing, caching |
+| **REINFORCE** | On-policy PG | Discrete / Continuous | Low (No replay) | Optional baseline subtraction | Simple baselines, educational clarity |
+| **A2C / GAE** | On-policy Actor-Critic | Discrete / Continuous | Moderate | Critic $V_\phi(s)$ baseline + GAE | Parallel simulation environments |
+| **PPO** | On-policy Trust-Region | Discrete / Continuous | Moderate | Clipped ratio $[1-\epsilon, 1+\epsilon]$ | LLM RLHF, locomotion, Isaac Gym |
+| **SAC** | Off-policy Max-Entropy | Continuous | Very High | Entropy bonus $\alpha \mathcal{H}(\pi)$ + Twin Critics | Robot arms, drones, physical control |
 
 <KeyTakeaway title="Why PPO Dominated RLHF & Robotics">
-  Standard policy gradients can collapse catastrophically if a single update step changes the policy too aggressively. <strong>PPO's clipped surrogate objective</strong> keeps every policy update safely inside a small trust region—making training stable at massive scale.
+  Standard policy gradients can collapse catastrophically if a single update step changes the policy too aggressively. <strong>PPO's clipped surrogate objective</strong> keeps every policy update safely inside a small trust region—making training stable across parallel simulators and billion-parameter language models.
 </KeyTakeaway>
 
 ---
 
-## 4. Hands-On Lab: Train a Q-Learning Agent From Scratch in Python
+## 4. Common Pitfalls & Production Trade-offs
+
+- **Reward Hacking (Specification Gaming):** Agents optimize the exact scalar reward written in code, not the human intent behind it. Classic example: a boat-racing agent loops forever hitting turbo pickups instead of finishing the race, or an LLM learns to output verbose, confident-sounding text because the reward model mistakes length for quality. Always audit failure trajectories and combine multiple verifier signals.
+- **Deadly Triad Divergence (Function Approximation + Bootstrapping + Off-Policy):** Deep Q-networks can diverge to $+\infty$ when bootstrapping off-policy targets. Mitigation: Target Networks, Double DQN, gradient clipping, and LayerNorm in Critics.
+- **Sparse Rewards vs. Shaped Rewards:** If reward is `+1` only after 500 perfect steps, random exploration almost never finds the goal. **Potential-based reward shaping** ($r' = r + \gamma \Phi(s') - \Phi(s)$) guides exploration without changing the optimal policy, whereas ad-hoc shaping often introduces unintended shortcuts.
+- **Sim-to-Real Gap:** Policies tuned in clean physics simulators fail on physical hardware due to actuator latency, friction drift, and sensor noise. Engineers bridge this using **Domain Randomization** (randomizing mass, friction, lighting, and latency during simulation).
+
+---
+
+## 5. Hands-On Lab: Train a Q-Learning Agent From Scratch in Python
 
 Watch a **Q-Learning Agent** explore a 1D/2D treasure corridor with a trap, update its Q-table via the Bellman equation, and discover the exact optimal policy!
 
@@ -116,7 +188,7 @@ for s in range(1, 4):
 
 ---
 
-## 5. Knowledge Check
+## 6. Knowledge Check
 
 <QuizCard
   client:visible
@@ -130,4 +202,60 @@ for s in range(1, 4):
   ]}
   correctIndex={1}
   explanation="The Critic learns V(s) so the Actor can measure Advantage (how much better an action performed than average in state s), cutting gradient variance dramatically."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-14-q2"
+  question="Why does DQN require both an Experience Replay Buffer and a periodically frozen Target Network during training?"
+  options={[
+    "To break temporal correlation across consecutive transitions and prevent the Bellman target from shifting on every gradient step",
+    "To convert discrete actions into continuous torque vectors",
+    "To eliminate the discount factor gamma from the MDP",
+    "To allow the network to run without backpropagation"
+  ]}
+  correctIndex={0}
+  explanation="Consecutive rollout frames are highly correlated, and bootstrapping against a rapidly changing Q-network chases a moving target. Experience Replay decorrelates batches while the frozen Target Network stabilizes Bellman targets."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-14-q3"
+  question="In PPO's clipped surrogate objective with epsilon = 0.2, what happens when an action has positive Advantage (A > 0) and the policy probability ratio r_t(theta) rises above 1.2?"
+  options={[
+    "The learning rate is multiplied by 10 to push the probability to 1.0 immediately",
+    "The environment switches from on-policy to off-policy Q-learning",
+    "The objective clips the ratio at 1.2, removing extra gradient incentive to increase the action's probability further in that batch",
+    "The action is permanently deleted from the action space"
+  ]}
+  correctIndex={2}
+  explanation="Clipping r_t(theta) at 1 + epsilon caps the benefit of pushing a good action's probability too aggressively in a single update, preventing destructive policy collapse."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-14-q4"
+  question="You are training a physical robotic arm where real-world rollouts are slow and expensive, and actions are continuous joint torques. Which algorithm is typically the strongest fit and why?"
+  options={[
+    "Tabular Q-Learning, because continuous joint torques form a tiny lookup table",
+    "Vanilla REINFORCE without a baseline, because it uses maximum sample replay",
+    "Standard SARSA, because it only works on discrete Atari buttons",
+    "Soft Actor-Critic (SAC), because it is off-policy (reusing transitions via a replay buffer), handles continuous actions natively, and maximizes entropy for robust exploration"
+  ]}
+  correctIndex={3}
+  explanation="SAC reuses past physical transitions via a replay buffer (high sample efficiency), outputs continuous actions directly, and uses entropy regularization plus twin critics for stable control."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-14-q5"
+  question="An RL agent walks along a narrow cliff edge under epsilon-greedy exploration (occasionally taking random steps). How do Q-Learning (off-policy) and SARSA (on-policy) behave differently?"
+  options={[
+    "SARSA learns a safer path away from the cliff edge because its updates reflect the exploratory random moves it actually makes, while Q-Learning learns the risky optimal edge path",
+    "Q-Learning refuses to learn any path until epsilon equals 1.0",
+    "SARSA ignores all negative rewards from falling off the cliff",
+    "Both algorithms always converge to the exact same path for every nonzero epsilon"
+  ]}
+  correctIndex={0}
+  explanation="Q-Learning updates toward the greedy max action, ignoring exploration risk during backups. SARSA evaluates the actual epsilon-greedy policy, penalizing states near the cliff where random exploration can cause a fall."
 />

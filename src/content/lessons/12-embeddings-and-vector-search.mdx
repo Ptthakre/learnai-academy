@@ -19,44 +19,78 @@ import QuizCard from '../../components/content/QuizCard';
 import CosineSimilaritySandbox from '../../components/interactive/CosineSimilaritySandbox';
 import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
-## 1. Dense vs. Sparse Embeddings
+## 1. Dense vs. Sparse Embeddings (And Hybrid Fusion)
 
-- **Dense Embeddings:** Map text, images, or code into compact continuous vectors ($384 - 3,072$ floats) where almost every dimension is non-zero. Captures **synonyms, intent, and cross-lingual meaning** (`"revenue dip"` $\approx$ `"sales contraction"`).
-- **Sparse Embeddings (BM25 / SPLADE):** Very high-dimensional vectors (`30K–100K+` vocabulary dims) where 99% of entries are zero. Excels at **exact alphanumeric matches** (`ERR_502`, product SKUs, legal citations) where dense models sometimes blur specifics.
+Retrieval systems represent meaning in two complementary vector geometries:
+
+- **Dense Embeddings:** Encoder Transformers map text, code, or images into compact continuous vectors ($384\text{–}3{,}072$ floats) where nearly every coordinate is non-zero. Trained with **contrastive learning** (InfoNCE) on positive `(query, passage)` pairs and hard negatives, dense models align paraphrases and cross-lingual synonyms (`"revenue dip"` $\approx$ `"sales contraction"`).
+  - **Matryoshka Representation Learning (MRL):** Modern embedding models (e.g., `text-embedding-3`, `nomic-embed`) pack the most important semantic variance into early dimensions—letting you truncate a `1536`-dim vector to `512` or `256` dims (**3–6&times;** less storage) with minimal recall drop!
+- **Sparse Embeddings (BM25 &amp; SPLADE):** Ultra-high-dimensional vectors (`30K–100K+` vocabulary slots) where `>99%` of entries are zero.
+  - **BM25:** Classic probabilistic term-frequency scoring with document-length normalization—unbeatable for exact identifiers (`ERR_502`, part numbers `AX-904B`, legal statutes).
+  - **SPLADE:** A neural Transformer that predicts learned sparse term weights over the vocabulary, automatically expanding synonyms (`"car"` $\to$ `"automobile": 1.2, "vehicle": 0.9`) while staying compatible with ultra-fast inverted indexes.
+- **Hybrid Search + Reciprocal Rank Fusion (RRF):** Production RAG rarely picks *only* dense or *only* sparse. Because BM25 scores (`0..40+`) and cosine scores (`-1..1`) live on incompatible scales, **RRF** combines their ranked lists cleanly by rank position $r$:
+  $$\text{RRF}(d) = \sum_{s \in \{\text{dense}, \text{sparse}\}} \frac{1}{k + r_s(d)}, \quad (k = 60)$$
 
 ---
 
 ## 2. Similarity Metrics & Interactive 2D Vector Space
 
-To score query $\mathbf{q}$ against document $\mathbf{d}$:
-- **Cosine Similarity:** $\frac{\mathbf{q}\cdot\mathbf{d}}{\|\mathbf{q}\|_2 \|\mathbf{d}\|_2} \in [-1, +1]$ — measures **angle** regardless of document length.
-- **Dot (Inner) Product:** $\mathbf{q}\cdot\mathbf{d}$ — **identical to Cosine Similarity** when vectors are pre-normalized to unit length ($\|\mathbf{v}\|_2 = 1$), enabling fast hardware SIMD matrix multiplication (`D_norm @ q_norm`).
-- **Euclidean ($L_2$) Distance:** $\|\mathbf{q} - \mathbf{d}\|_2$ — measures straight-line coordinate distance.
+To score a query vector $\mathbf{q} \in \mathbb{R}^D$ against document vector $\mathbf{d} \in \mathbb{R}^D$:
+
+- **Cosine Similarity:** $\cos(\theta) = \frac{\mathbf{q}\cdot\mathbf{d}}{\|\mathbf{q}\|_2 \|\mathbf{d}\|_2} \in [-1, +1]$ — measures **angular alignment**, invariant to vector magnitude (document length).
+- **Dot (Inner) Product:** $\mathbf{q}\cdot\mathbf{d}$ — preserves magnitude information *unless* vectors are L2-normalized. When $\|\mathbf{q}\|_2 = \|\mathbf{d}\|_2 = 1$, **Dot Product equals Cosine Similarity** and executes via a single SIMD/GPU matrix multiply (`D_norm @ q_norm`).
+- **Euclidean ($L_2$) Distance:** $\|\mathbf{q} - \mathbf{d}\|_2 = \sqrt{\|\mathbf{q}\|_2^2 + \|\mathbf{d}\|_2^2 - 2\mathbf{q}\cdot\mathbf{d}}$. Notice the geometric identity: for unit-normalized vectors, squared Euclidean distance is simply $2(1 - \cos(\theta))$—so ranking by minimum $L_2$, maximum dot product, and maximum cosine similarity produces the **exact same ordering**!
 
 <CosineSimilaritySandbox client:visible />
 
 ---
 
-## 3. Chunking & Vector Database Indexing (HNSW vs. IVF)
+## 3. Chunking, Memory Math & Vector Database Indexing
 
 ### Chunking Best Practices
-Embedding an entire 60-page PDF into one vector blurs dozens of unrelated topics into a muddy average. Split documents into **~300–500 token chunks** along headings/paragraphs with **10–15% overlap**, and attach metadata (`source`, `date`, `role`) for pre-filtering.
+Embedding an entire 60-page PDF into one vector smears dozens of distinct topics into a blurry average vector that matches nothing sharply. Effective chunking preserves crisp local context:
+- **Chunk Size &amp; Overlap:** Split along structural boundaries (Markdown headings, paragraphs, AST functions for code) into **~300–500 token chunks** with **10–15% overlap** so sentences straddling a boundary remain intact.
+- **Contextual / Late Chunking:** Prepend document-level context (e.g., `"[Doc: Q4 2025 ACME SEC Filing | Section: Risk Factors] "`) to each chunk before embedding so pronoun references like `"its revenue declined 12%"` don't lose the entity name!
+- **Metadata Filtering:** Store structured fields (`tenant_id`, `role`, `created_at`, `doc_type`) alongside each vector for access-controlled retrieval.
 
-### Scaling to Millions of Vectors
-Brute-force exact scanning ($O(N \cdot D)$) stalls past ~100K vectors. Vector databases use **Approximate Nearest Neighbor (ANN)** indexes:
+### Vector Storage & Quantization Arithmetic
+How much RAM does `10 million` vectors of dimension `D = 1,536` require in raw `FP32` (`4 bytes/float`)?
 
-| Index Type | How It Works | Strengths &amp; Trade-Offs |
-| :--- | :--- | :--- |
-| **HNSW (Hierarchical Navigable Small World)** | Multi-layer proximity graph: jumps across coarse express highways on top, then zooms into local neighborhood streets. | Blazing fast (`<15ms`), `98–99%` recall; **RAM-heavy** (can cut 4&times;–32&times; with INT8/Binary quantization). |
-| **IVF (Inverted File Index)** | Clusters vectors via $k$-Means into Voronoi cells; at query time, searches only the closest `nprobe` clusters (often paired with Product Quantization `IVF-PQ`). | Much **lower memory footprint** on disk/RAM for billion-scale datasets; slightly lower recall unless `nprobe` is tuned higher. |
+$$\text{Raw Vectors} = 10^7 \times 1{,}536 \times 4\text{ bytes} = \mathbf{61.44\text{ GB}}$$
+
+Plus an HNSW graph with `M = 16` bidirectional edges per node (~`2 * 16 = 32` 4-byte integer pointers per node across layers $\approx 1.3\text{ GB}$) pushes total RAM well past **62–70 GB**. Quantization compresses vectors directly:
+
+| Precision / Method | Bytes per Dim | RAM for 10M &times; 1,536D | Compression vs. FP32 | Typical Recall Strategy |
+| :--- | :--- | :--- | :--- | :--- |
+| **FP32 (Exact)** | `4.0` B | `61.44 GB` | 1&times; | Exact baseline |
+| **FP16 / BF16** | `2.0` B | `30.72 GB` | 2&times; | Essentially lossless |
+| **INT8 (Scalar Quantization)** | `1.0` B | `15.36 GB` | 4&times; | `~99%` recall after rescoring top-50 |
+| **Binary Quantization (1-bit)** | `0.125` B | `1.92 GB` | 32&times; | Fast Hamming distance + FP32 oversampling (4&times;–10&times; candidates) |
+
+### Scaling Search: HNSW vs. IVF
+
+Brute-force exact scanning ($O(N \cdot D)$) stalls past `~100K` vectors. Vector databases use **Approximate Nearest Neighbor (ANN)** indexes:
+
+| Index Type | How It Works | Key Tuning Knobs | Strengths &amp; Trade-Offs |
+| :--- | :--- | :--- | :--- |
+| **HNSW (Hierarchical Navigable Small World)** | Multi-layer proximity graph modeled on skip lists: top sparse layers take huge cross-dataset leaps, bottom dense layer (`layer 0`) walks local neighbors greedily. | `M` (edges/node), `efConstruction` (build beam), `efSearch` (query beam) | Ultra-low latency (`<15ms`), `98–99%` recall, supports streaming inserts; **RAM-heavy** |
+| **IVF (Inverted File Index)** | Runs $k$-Means to partition space into `nlist` Voronoi clusters; queries only scan the `nprobe` closest centroids (often paired with **Product Quantization `IVF-PQ`**). | `nlist` (centroids, e.g. $\sqrt{N}$), `nprobe` (clusters visited at query time) | **Low memory footprint**, disk-friendly for 100M–1B+ scale; lower recall if `nprobe` is too small |
 
 <KeyTakeaway title="Two-Stage Retrieval & Rescoring">
-  When using INT8 or Binary quantization to save RAM, retrieve the top 50 candidates cheaply using compressed vectors, then <strong>rerank only those 50</strong> using exact full-precision FP32 vectors!
+  When using INT8, Binary quantization, or Matryoshka truncation to fit massive indexes in RAM, retrieve the top 50–100 candidates cheaply in compressed space, then <strong>rescore only those candidates</strong> using exact full-precision FP32 vectors (or a Cross-Encoder reranker)!
 </KeyTakeaway>
 
 ---
 
-## 4. Hands-On Lab: Normalized Vector Search Engine in NumPy
+## 4. Common Pitfalls & Engineering Intuition
+
+- **The Filtered ANN Trap (Pre- vs. Post-Filtering):** Suppose a tenant only owns `0.5%` of documents in an HNSW index. **Post-filtering** grabs top-20 ANN hits globally and then filters by `tenant_id`—often returning **0 results**! Conversely, naive **pre-filtering** skips graph nodes and can break HNSW's navigable paths. Modern vector DBs use **inline single-stage graph filtering** or partitioned indexes when selectivity is extreme.
+- **Forgetting Normalization Before Dot-Product Indexes:** If your index uses `Inner Product (IP)` distance for speed, **both** indexed document vectors and every query vector must be L2-normalized (`v / ||v||_2`). Unnormalized vectors bias search toward longer documents or high-norm outliers.
+- **Embedding Model Mismatch:** You can **never** query an index built with `Model A` using embeddings from `Model B`, even if both output `1536` dimensions—their coordinate axes have completely unrelated geometry. Always version your `embedding_model_id` in index metadata.
+
+---
+
+## 5. Hands-On Lab: Normalized Vector Search Engine in NumPy
 
 Run an end-to-end normalized embedding index and top-K cosine similarity ranker in NumPy!
 
@@ -89,7 +123,7 @@ for rank, idx in enumerate(np.argsort(scores)[::-1], start=1):
 
 ---
 
-## 5. Knowledge Check
+## 6. Knowledge Check
 
 <QuizCard
   client:visible
@@ -103,4 +137,60 @@ for rank, idx in enumerate(np.argsort(scores)[::-1], start=1):
   ]}
   correctIndex={1}
   explanation="IVF uses k-Means clustering at index time so query-time search only scans vectors inside the nearest nprobe clusters rather than the entire dataset."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-12-q2"
+  question="When both document and query embeddings are L2-normalized to unit length (||v||_2 = 1), how do Cosine Similarity, Dot Product, and Euclidean Distance relate?"
+  options={[
+    "Dot Product equals Cosine Similarity, and minimizing Euclidean Distance gives the exact same top-K ranking",
+    "Euclidean Distance becomes undefined for unit vectors",
+    "Cosine Similarity is always 0.0 on normalized vectors",
+    "Dot Product ignores the angle between vectors and only measures document word count"
+  ]}
+  correctIndex={0}
+  explanation="For unit vectors, ||q - d||^2 = 2 - 2(q . d) and q . d = cos(theta). Thus maximizing Dot Product, maximizing Cosine Similarity, and minimizing L2 distance yield identical rankings."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-12-q3"
+  question="A user searches a technical RAG database for the exact error string 'ERR_502_UPSTREAM_TIMEOUT', which a pure dense embedding model ranks poorly. What is the best architectural fix?"
+  options={[
+    "Increase chunk size to 20,000 tokens",
+    "Switch HNSW efSearch from 64 to 8",
+    "Use Hybrid Search combining BM25/SPLADE sparse retrieval with dense vectors via Reciprocal Rank Fusion (RRF)",
+    "Convert all vectors from FP32 to 1-bit Binary quantization"
+  ]}
+  correctIndex={2}
+  explanation="Dense models capture broad semantics but can blur exact rare alphanumeric tokens. Combining sparse lexical/learned search (BM25 or SPLADE) with dense vectors via RRF captures both exact IDs and paraphrases."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-12-q4"
+  question="You store 10 million 1,536-dimensional vectors in FP32 (~61.4 GB raw). Applying INT8 scalar quantization plus two-stage FP32 rescoring achieves what primary benefit?"
+  options={[
+    "It increases RAM usage by 4x in exchange for slower queries",
+    "It removes the need for any chunking or metadata",
+    "It prevents new documents from ever being inserted",
+    "It cuts vector RAM by 4x (~15.4 GB) while recovering near-exact recall by rescoring only the top-K candidates in FP32"
+  ]}
+  correctIndex={3}
+  explanation="INT8 stores 1 byte per dimension instead of 4 (4x RAM savings). Retrieving e.g. top-50 candidates in INT8 and rescoring just those 50 in full FP32 recovers ~99% of exact search quality."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-12-q5"
+  question="What failure mode occurs in a multi-tenant HNSW vector database when you run global ANN search for top-20 results and apply a strict 'tenant_id = X' post-filter if Tenant X owns only 0.2% of the index?"
+  options={[
+    "Post-filtering can discard almost all 20 retrieved candidates, returning zero or incomplete results even when matching documents exist",
+    "The HNSW index automatically deletes all other tenants' vectors",
+    "Cosine similarity values exceed +10.0",
+    "The query vector is automatically re-embedded using a different model"
+  ]}
+  correctIndex={0}
+  explanation="When a metadata filter is highly selective (0.2%), post-filtering top-K global hits frequently leaves zero surviving vectors. Single-stage filtered traversal or tenant partitioning avoids this recall collapse."
 />

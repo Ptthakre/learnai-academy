@@ -97,75 +97,75 @@ export default function AuthStatusTracker({ totalModules }: AuthStatusTrackerPro
         <a
           href="/curriculum"
           title={`Learning Progress: ${completedCount} of ${totalModules} modules completed`}
-          className="hidden sm:inline-flex items-center gap-2 rounded-full border border-[#dadce0] bg-[#f8f9fa] px-3 py-1.5 text-xs font-medium text-[#3c4043] hover:border-[#1a73e8]/50 hover:bg-[#e8f0fe]/50 transition"
+          className="hidden sm:inline-flex items-center gap-2 rounded-full border border-line bg-surface2/80 px-3 py-1.5 text-xs font-medium text-body hover:border-brand/50 hover:bg-brand-soft/60 transition"
         >
-          <span className="inline-flex h-2 w-2 rounded-full bg-[#34a853]" />
+          <span className="inline-flex h-2 w-2 rounded-full bg-ok" />
           <span>
             {completedCount}/{totalModules}
           </span>
-          <span className="h-1.5 w-10 overflow-hidden rounded-full bg-[#e8eaed]">
+          <span className="h-1.5 w-10 overflow-hidden rounded-full bg-line">
             <span
-              className="block h-full rounded-full bg-[#1a73e8] transition-all duration-300"
+              className="block h-full rounded-full bg-gradient-to-r from-brand to-accent transition-all duration-300"
               style={{ width: `${pct}%` }}
             />
           </span>
-          <span className="text-[11px] font-mono text-[#5f6368]">{pct}%</span>
+          <span className="text-[11px] font-mono text-muted">{pct}%</span>
         </a>
 
         {/* Auth Button / User Menu */}
         {!resolved ? (
-          <div className="h-8 w-20 animate-pulse rounded-full bg-[#f1f3f4]" />
+          <div className="h-8 w-16 sm:w-20 animate-pulse rounded-full bg-surface2" />
         ) : user ? (
           <div className="relative">
             <button
               type="button"
               onClick={() => setMenuOpen((o) => !o)}
               aria-expanded={menuOpen}
-              className="inline-flex items-center gap-2 rounded-full border border-[#dadce0] bg-white pl-1.5 pr-3 py-1 text-xs font-medium text-[#202124] hover:bg-[#f8f9fa] shadow-google-sm transition"
+              className="inline-flex items-center gap-1 sm:gap-2 rounded-full border border-line bg-surface pl-1 pr-2 sm:pl-1.5 sm:pr-3 py-1 text-xs font-medium text-ink hover:bg-surface2 shadow-card-sm transition"
             >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1a73e8] text-[11px] font-semibold text-white">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-solid text-[11px] font-bold text-white">
                 {user.name.charAt(0).toUpperCase()}
               </span>
               <span className="max-w-[96px] truncate hidden md:inline">{user.name}</span>
-              <ChevronDown className="h-3.5 w-3.5 text-[#5f6368]" />
+              <ChevronDown className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-muted" />
             </button>
 
             {menuOpen && (
               <div
                 onMouseLeave={() => setMenuOpen(false)}
-                className="absolute right-0 mt-2 w-64 rounded-2xl border border-[#dadce0] bg-white p-3 shadow-google-md z-50"
+                className="absolute right-0 mt-2 w-64 rounded-2xl border border-line bg-surface p-3 shadow-card-md z-50"
               >
-                <div className="border-b border-[#e8eaed] pb-2.5 px-1">
-                  <div className="text-sm font-semibold text-[#202124] truncate">{user.name}</div>
-                  <div className="text-xs text-[#5f6368] truncate">{user.email}</div>
+                <div className="border-b border-line pb-2.5 px-1">
+                  <div className="text-sm font-bold text-ink truncate">{user.name}</div>
+                  <div className="text-xs text-muted truncate">{user.email}</div>
                 </div>
 
-                <div className="my-2.5 rounded-xl bg-[#f8f9fa] p-2.5 text-xs text-[#3c4043]">
+                <div className="my-2.5 rounded-xl bg-surface2/80 p-2.5 text-xs text-body">
                   <div className="flex items-center justify-between">
                     <span>Modules Completed</span>
-                    <span className="font-semibold text-[#1a73e8]">
+                    <span className="font-semibold text-brand">
                       {completedCount} / {totalModules}
                     </span>
                   </div>
                   <div className="mt-1 flex items-center justify-between">
                     <span>Quizzes Passed</span>
-                    <span className="font-semibold text-[#137333]">{quizzesPassed}</span>
+                    <span className="font-semibold text-ok-ink">{quizzesPassed}</span>
                   </div>
                 </div>
 
                 <div className="space-y-1">
                   <a
                     href="/curriculum"
-                    className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[#3c4043] hover:bg-[#f1f3f4]"
+                    className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-body hover:bg-surface2 hover:text-ink"
                   >
-                    <CheckCircle2 className="h-4 w-4 text-[#1a73e8]" />
+                    <CheckCircle2 className="h-4 w-4 text-brand" />
                     <span>My Progress Roadmap</span>
                   </a>
 
                   {user.isAdmin && (
                     <a
                       href="/admin"
-                      className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-[#1967d2] bg-[#e8f0fe]/70 hover:bg-[#e8f0fe]"
+                      className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-brand-ink bg-brand-soft/80 hover:bg-brand-soft"
                     >
                       <BarChart3 className="h-4 w-4" />
                       <span>Owner Analytics Dashboard</span>
@@ -178,7 +178,7 @@ export default function AuthStatusTracker({ totalModules }: AuthStatusTrackerPro
                       setMenuOpen(false);
                       await logout();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[#c5221f] hover:bg-[#fce8e6]/60 text-left"
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-danger-ink hover:bg-danger-soft/80 text-left"
                   >
                     <LogOut className="h-4 w-4" />
                     <span>Sign Out</span>
@@ -194,7 +194,7 @@ export default function AuthStatusTracker({ totalModules }: AuthStatusTrackerPro
               setMode('login');
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#1a73e8] px-3 py-1.5 sm:px-4 text-[11px] sm:text-xs font-semibold text-white hover:bg-[#1557b0] shadow-google-sm transition whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-full bg-brand-solid px-3 py-1.5 sm:px-4 text-[11px] sm:text-xs font-semibold text-white hover:bg-brand-hover shadow-card-sm transition whitespace-nowrap"
           >
             <User className="h-3.5 w-3.5" />
             <span>Sign In</span>
@@ -202,140 +202,140 @@ export default function AuthStatusTracker({ totalModules }: AuthStatusTrackerPro
         )}
       </div>
 
-      {/* First-Visit & Auth Modal (Portaled to document.body outside header backdrop-blur) */}
+      {/* First-Visit & Auth Modal */}
       {modalOpen &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/45 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm"
             role="dialog"
             aria-modal="true"
             aria-labelledby="auth-modal-title"
           >
-            <div className="relative my-auto w-full max-w-md rounded-3xl border border-[#dadce0] bg-white p-6 sm:p-8 shadow-2xl">
-            <button
-              type="button"
-              onClick={handleCloseModal}
-              aria-label="Close sign-in modal"
-              className="absolute right-4 top-4 rounded-full p-2 text-[#5f6368] hover:bg-[#f1f3f4] hover:text-[#202124]"
-            >
-              <X className="h-4 w-4" />
-            </button>
-
-            <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-[#e8f0fe] px-3 py-1 text-xs font-semibold text-[#1967d2]">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Track Your AI Journey</span>
-            </div>
-
-            <h2 id="auth-modal-title" className="text-2xl font-bold text-[#202124]">
-              {mode === 'register' ? 'Create your free account' : 'Welcome back'}
-            </h2>
-            <p className="mt-1.5 text-sm text-[#5f6368]">
-              {mode === 'register'
-                ? 'Save completed modules, quiz scores, and Python lab runs across devices.'
-                : 'Sign in to sync your learning progress and continue where you left off.'}
-            </p>
-
-            {/* Mode Switcher Tabs */}
-            <div className="mt-5 grid grid-cols-2 rounded-full border border-[#dadce0] bg-[#f8f9fa] p-1">
+            <div className="relative my-auto w-full max-w-md rounded-3xl border border-line bg-surface p-6 sm:p-8 shadow-2xl">
               <button
                 type="button"
-                onClick={() => {
-                  setMode('register');
-                  setErrorMsg('');
-                }}
-                className={`rounded-full py-1.5 text-xs font-semibold transition ${
-                  mode === 'register' ? 'bg-white text-[#1a73e8] shadow-google-sm' : 'text-[#5f6368]'
-                }`}
+                onClick={handleCloseModal}
+                aria-label="Close sign-in modal"
+                className="absolute right-4 top-4 rounded-full p-2 text-muted hover:bg-surface2 hover:text-ink transition"
               >
-                Create Account
+                <X className="h-4 w-4" />
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setErrorMsg('');
-                }}
-                className={`rounded-full py-1.5 text-xs font-semibold transition ${
-                  mode === 'login' ? 'bg-white text-[#1a73e8] shadow-google-sm' : 'text-[#5f6368]'
-                }`}
-              >
-                Sign In
-              </button>
-            </div>
 
-            <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
-              {mode === 'register' && (
+              <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand-ink">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Track Your AI Journey</span>
+              </div>
+
+              <h2 id="auth-modal-title" className="text-2xl font-bold text-ink">
+                {mode === 'register' ? 'Create your free account' : 'Welcome back'}
+              </h2>
+              <p className="mt-1.5 text-sm text-muted">
+                {mode === 'register'
+                  ? 'Save completed modules, quiz scores, and Python lab runs across devices.'
+                  : 'Sign in to sync your learning progress and continue where you left off.'}
+              </p>
+
+              {/* Mode Switcher Tabs */}
+              <div className="mt-5 grid grid-cols-2 rounded-full border border-line bg-surface2 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setErrorMsg('');
+                  }}
+                  className={`rounded-full py-1.5 text-xs font-semibold transition ${
+                    mode === 'register' ? 'bg-surface text-brand shadow-card-sm' : 'text-muted'
+                  }`}
+                >
+                  Create Account
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setErrorMsg('');
+                  }}
+                  className={`rounded-full py-1.5 text-xs font-semibold transition ${
+                    mode === 'login' ? 'bg-surface text-brand shadow-card-sm' : 'text-muted'
+                  }`}
+                >
+                  Sign In
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+                {mode === 'register' && (
+                  <div>
+                    <label className="block text-xs font-medium text-body mb-1">
+                      Full Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Ada Lovelace"
+                      className="w-full rounded-xl border border-line bg-page px-3.5 py-2.5 text-sm text-ink placeholder-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25"
+                    />
+                  </div>
+                )}
+
                 <div>
-                  <label className="block text-xs font-medium text-[#3c4043] mb-1">
-                    Full Name
+                  <label className="block text-xs font-medium text-body mb-1">
+                    Email Address
                   </label>
                   <input
-                    type="text"
+                    type="email"
                     required
-                    minLength={2}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Ada Lovelace"
-                    className="w-full rounded-xl border border-[#dadce0] bg-white px-3.5 py-2.5 text-sm text-[#202124] focus:border-[#1a73e8] focus:outline-none focus:ring-2 focus:ring-[#1a73e8]/20"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full rounded-xl border border-line bg-page px-3.5 py-2.5 text-sm text-ink placeholder-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25"
                   />
                 </div>
-              )}
 
-              <div>
-                <label className="block text-xs font-medium text-[#3c4043] mb-1">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full rounded-xl border border-[#dadce0] bg-white px-3.5 py-2.5 text-sm text-[#202124] focus:border-[#1a73e8] focus:outline-none focus:ring-2 focus:ring-[#1a73e8]/20"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#3c4043] mb-1">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="At least 6 characters"
-                  className="w-full rounded-xl border border-[#dadce0] bg-white px-3.5 py-2.5 text-sm text-[#202124] focus:border-[#1a73e8] focus:outline-none focus:ring-2 focus:ring-[#1a73e8]/20"
-                />
-              </div>
-
-              {errorMsg && (
-                <div className="rounded-xl border border-[#fad2cf] bg-[#fce8e6] px-3.5 py-2 text-xs font-medium text-[#c5221f]">
-                  {errorMsg}
+                <div>
+                  <label className="block text-xs font-medium text-body mb-1">
+                    Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    className="w-full rounded-xl border border-line bg-page px-3.5 py-2.5 text-sm text-ink placeholder-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25"
+                  />
                 </div>
-              )}
+
+                {errorMsg && (
+                  <div className="rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-2 text-xs font-medium text-danger-ink">
+                    {errorMsg}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-brand-solid py-2.5 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-60 transition shadow-card-sm"
+                >
+                  {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <span>{mode === 'register' ? 'Create Account & Start' : 'Sign In'}</span>
+                </button>
+              </form>
 
               <button
-                type="submit"
-                disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#1a73e8] py-2.5 text-sm font-semibold text-white hover:bg-[#1557b0] disabled:opacity-60 transition"
+                type="button"
+                onClick={handleCloseModal}
+                className="mt-4 w-full text-center text-xs font-medium text-muted hover:text-ink"
               >
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>{mode === 'register' ? 'Create Account & Start' : 'Sign In'}</span>
+                Continue as Guest (progress saved on this device only)
               </button>
-            </form>
-
-            <button
-              type="button"
-              onClick={handleCloseModal}
-              className="mt-4 w-full text-center text-xs font-medium text-[#5f6368] hover:text-[#202124]"
-            >
-              Continue as Guest (progress saved on this device only)
-            </button>
-          </div>
-        </div>,
+            </div>
+          </div>,
           document.body
         )}
     </>

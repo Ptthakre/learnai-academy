@@ -20,48 +20,119 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. Computer Vision Architectures
 
-Plain MLPs explode in parameter count on high-resolution photos. Computer Vision solved this with spatial architectures:
+Why can't we just flatten a $224 \times 224 \times 3$ RGB image ($150{,}528$ inputs) and feed it into a standard Multi-Layer Perceptron (MLP)? First, a single hidden layer of $1{,}024$ neurons would demand **154 million parameters** just in layer 1. Second, an MLP treats pixel $(0,0)$ and pixel $(0,1)$ no differently than pixel $(0,0)$ and pixel $(223,223)$, discarding 2D spatial locality and forcing the model to re-learn what a vertical edge looks like at every coordinate.
 
-- **Convolutional Neural Networks (CNNs):** Slide small shared kernels ($3\times 3$) across an image. Three hyperparameters control output size:
-  - **Kernel Size:** Width/height of the receptive window.
-  - **Stride:** How many pixels the kernel jumps per step (`stride=2` halves dimensions).
-  - **Padding:** Adding zero borders so edge pixels aren't shrunk away.
-  - **Pooling (Max/Avg):** Downsamples feature maps to build translation invariance.
-- **ResNet (Residual Networks, 2015):** Introduced **skip connections** ($y = F(x) + x$), allowing gradients to flow smoothly through **150+ layers** without vanishing—a design later adopted by every Transformer!
-- **Vision Transformers (ViT):** Splits an image into $16\times 16$ pixel patches, flattens each patch into a token embedding, and applies standard Transformer Self-Attention—powering CLIP and modern Multimodal VLMs.
-- **Object Detection (`Faster R-CNN`, `YOLO`):**
-  - **Faster R-CNN (Two-Stage):** Proposes candidate bounding regions first, then classifies each box (high accuracy).
-  - **YOLO — You Only Look Once (Single-Stage):** Predicts bounding boxes and classes across the entire grid in **one forward pass** for real-time 60+ FPS video!
-- **Image Segmentation (`U-Net`, `SAM`):** Pixel-level masks rather than boxes. **U-Net** uses an encoder-decoder U-shape with skip connections (gold standard in medical imaging); Meta's **SAM (Segment Anything Model)** enables promptable zero-shot segmentation on any object.
+Computer Vision architectures solve this using **inductive biases**—structural assumptions baked into the network's wiring:
+
+### Convolutional Neural Networks (CNNs): Weight Sharing & Spatial Hierarchy
+
+A CNN slides small learnable **kernels** (e.g., $3 \times 3 \times C_{\text{in}}$) across the height and width of an input tensor $(B, C_{\text{in}}, H, W)$. Because the *same* kernel weights are reused at every $(y, x)$ position (**translation equivariance**), a single $3 \times 3$ convolution layer going from $C_{\text{in}} = 64$ to $C_{\text{out}} = 128$ channels uses only:
+
+$$\text{Params} = (3 \times 3 \times 64 + 1) \times 128 = 73{,}856 \text{ parameters}$$
+
+For an input of spatial size $W_{\text{in}}$, kernel size $K$, padding $P$, stride $S$, and dilation $D$, the exact output width (and height) is:
+
+$$W_{\text{out}} = \left\lfloor \frac{W_{\text{in}} + 2P - D(K - 1) - 1}{S} \right\rfloor + 1$$
+
+- **Kernel Size ($K$):** Controls the local receptive field per layer. Modern CNNs stack two $3 \times 3$ layers ($2 \times 9 = 18$ weights per channel pair) instead of one $5 \times 5$ layer ($25$ weights) to achieve the same $5 \times 5$ receptive field with **28% fewer parameters** and an extra nonlinearity.
+- **Stride ($S$):** How many pixels the kernel jumps per step. `stride=2` halves spatial dimensions ($H/2, W/2$), reducing activation memory by **4&times;**.
+- **Padding ($P$):** Zero-bordering inputs (`P = (K - 1) / 2` for `S=1`) preserves exact spatial resolution (`W_out = W_in`) so corner pixels participate in as many convolutions as center pixels.
+- **Effective Receptive Field:** Stacking $L$ layers of $3 \times 3$ convolutions (`S=1`) grows the theoretical receptive field linearly as $1 + 2L$, whereas pooling or strided layers double the spatial scale every stage.
+
+### ResNet (Residual Networks, 2015): The Gradient Highway
+
+Before 2015, stacking 30+ CNN layers made **training error worse**, not just test error—because signals and gradients degraded across dozens of nonlinear multiplications. ResNet solved this with **identity skip connections**:
+
+$$y = \mathcal{F}(x, \{W_i\}) + x$$
+
+During backpropagation, the gradient of the loss $\mathcal{L}$ with respect to $x$ becomes:
+
+$$\frac{\partial \mathcal{L}}{\partial x} = \frac{\partial \mathcal{L}}{\partial y} \left( \mathbf{I} + \frac{\partial \mathcal{F}}{\partial x} \right)$$
+
+Even if $\frac{\partial \mathcal{F}}{\partial x}$ shrinks near zero in deep layers, the additive identity term $\mathbf{I}$ routes gradients cleanly back to early layers across **150+ layers**. Notice also that learning a *residual delta* $\mathcal{F}(x) = y - x$ near zero is far easier to initialize and optimize than learning an identity mapping from scratch. Every modern Transformer block still uses this exact $x + \text{Block}(x)$ residual highway.
+
+### Vision Transformers (ViT): Images as Patch Sequences
+
+**ViT** discards convolutions altogether and treats an image as a sequence of visual tokens:
+1. Slice a $(B, 3, 224, 224)$ image into non-overlapping $16 \times 16$ patches, producing $(224/16)^2 = 196$ patches.
+2. Flatten each $16 \times 16 \times 3 = 768$-value patch and project linearly into embedding dimension $d$ (e.g., `768`), yielding tensor `(B, 196, 768)`.
+3. Prepend a learnable `[CLS]` token and add 2D positional embeddings, yielding `(B, 197, 768)`.
+4. Run standard **Multi-Head Self-Attention** across all `197` tokens.
+
+**CNN vs. ViT Trade-Off:** CNNs have strong built-in locality and translation equivariance, so they generalize better on **small-to-medium datasets** (`<100K` images). ViTs have weak spatial bias at initialization—every patch attends globally to every other patch from layer 1—so they underperform CNNs on tiny datasets, yet overtake CNNs when pre-trained on **millions of image-text pairs** (CLIP, SigLIP) and plug seamlessly into Multimodal LLMs.
+
+### Detection & Segmentation: Boxes vs. Pixel Masks
+
+| Task | Architecture | Core Mechanism | Latency / Accuracy Profile |
+| :--- | :--- | :--- | :--- |
+| **Classification** | ResNet / ConvNeXt / ViT | Global pooling or `[CLS]` token to class logits | Single label per image; fastest backbone |
+| **Two-Stage Detection** | Faster R-CNN | Region Proposal Network (RPN) proposes ~1k RoIs, then RoIAlign classifies &amp; refines boxes | High precision on small/overlapping objects; slower |
+| **Single-Stage Detection** | YOLO (v8/v11) / RT-DETR | Dense grid heads predict `(x, y, w, h, conf, class)` in **one forward pass** | Real-time `60–150+ FPS` for robotics &amp; video streams |
+| **Domain Segmentation** | U-Net | Symmetric encoder-decoder with **skip connections** copying high-res edges to decoder | Gold standard in medical scans &amp; satellite imagery |
+| **Promptable Segmentation** | SAM (Segment Anything) | Heavy ViT image encoder (run once) + lightweight prompt decoder (points/boxes/masks) | Zero-shot interactive segmentation in `<50ms` per prompt |
 
 ---
 
 ## 2. Sequential & Graph Data Architectures
 
-- **RNNs, LSTMs & GRUs:** Process sequences token-by-token maintaining a hidden memory state $h_t$. **LSTMs** (input, forget, output gates) and **GRUs** (lighter 2-gate variant) mitigated short-term memory decay, though sequential dependency still blocked parallel GPU training.
-- **Temporal Convolutional Networks (TCNs):** Replace recurrence with **1D causal dilated convolutions**—allowing parallel training over audio and time-series with exponentially growing receptive fields.
-- **Graph Neural Networks (GNNs):** Data like social networks, molecules, and Knowledge Graphs have no fixed grid or left-to-right order! GNNs use **Message Passing**, where every node updates its embedding by aggregating features from its neighbors:
-  - **GCN (Graph Convolutional Network):** Spectral/normalized averaging across a node's 1-hop neighborhood.
-  - **GraphSAGE:** Samples fixed-size neighbor sets and learns aggregators (mean, LSTM, pooling) so it scales inductively to brand-new unseen nodes in billion-edge graphs!
+Not all data sits on a uniform 2D pixel grid. Text, sensor telemetry, audio waveforms, and molecular/social networks require architectures aligned with temporal order or arbitrary graph topology.
+
+### RNNs, LSTMs & GRUs vs. TCNs
+
+An **RNN** maintains a fixed-size hidden state $h_t = \tanh(W_h h_{t-1} + W_x x_t + b)$ across time steps $t = 1 \dots T$. Multiplying by $W_h$ at every step creates a gradient path of length $T$: if the largest eigenvalue of $W_h$ is `< 1`, gradients **vanish exponentially**; if `> 1`, they **explode**.
+
+- **LSTM (Long Short-Term Memory):** Adds an explicit **Cell State** $c_t$ acting as an additive conveyor belt, regulated by three sigmoid gates: **Forget** ($f_t$, what to erase), **Input** ($i_t$, what new info to write), and **Output** ($o_t$, what to expose as $h_t$). Because $c_t = f_t \odot c_{t-1} + i_t \odot \tilde{c}_t$ is additive (just like ResNet!), gradients flow smoothly when $f_t \approx 1$.
+- **GRU (Gated Recurrent Unit):** Merges cell and hidden state into one vector with just **2 gates** (Update $z_t$ and Reset $r_t$)—cutting parameter count by **~25%** vs. LSTM with comparable accuracy on moderate sequences.
+- **The Sequential Bottleneck:** Both LSTMs and GRUs must finish step $t-1$ before computing step $t$, preventing GPU parallelization across sequence length during training.
+- **Temporal Convolutional Networks (TCNs):** Replace recurrence with **1D causal dilated convolutions**. Causal padding ensures $y_t$ only sees $x_{\le t}$ (zero future leakage), while exponentially increasing dilation ($d = 1, 2, 4, 8, \dots$) gives receptive field $1 + \sum_{l=0}^{L-1} (K-1) 2^l$—reaching `1,000+` steps in just 9 layers, **100% parallelizable** across time on GPUs!
+
+| Sequence Model | Training Parallelism | Inference Memory per Step | Effective Context Path Length |
+| :--- | :--- | :--- | :--- |
+| **RNN / LSTM / GRU** | Sequential $O(T)$ (slow to scale) | $O(1)$ fixed hidden state | $O(T)$ steps (degrades over long spans) |
+| **TCN (Dilated 1D Conv)** | Full $O(1)$ parallel across $T$ | $O(\text{receptive field})$ ring buffer | $O(\log T)$ layers via dilation |
+| **Transformer Attention** | Full $O(1)$ parallel across $T$ | $O(T)$ growing KV cache | $O(1)$ direct token-to-token path |
+
+### Graph Neural Networks (GNNs): Learning Without a Grid
+
+Social graphs, fraud transaction networks, protein structures, and knowledge graphs have **irregular connectivity** and **no canonical node ordering**. A GNN must therefore be **permutation equivariant**: shuffling the node list order must shuffle the outputs identically without changing their values.
+
+GNNs achieve this via **Neural Message Passing**. At layer $l$, each node $v$ aggregates features from its neighbors $\mathcal{N}(v)$ and updates its embedding:
+
+$$h_v^{(l+1)} = \text{UPDATE}\left(h_v^{(l)},\; \text{AGGREGATE}\left(\{h_u^{(l)} : u \in \mathcal{N}(v)\}\right)\right)$$
+
+- **GCN (Graph Convolutional Network):** Computes a symmetric degree-normalized average over each node's 1-hop neighborhood plus a self-loop: $H^{(l+1)} = \sigma(\tilde{D}^{-1/2} \tilde{A} \tilde{D}^{-1/2} H^{(l)} W^{(l)})$. It operates **transductively** over the full adjacency matrix $\tilde{A}$, meaning adding new nodes requires recomputing over the full graph.
+- **GraphSAGE (Sample and Aggregate):** Instead of loading all neighbors, GraphSAGE samples a fixed fan-out (e.g., $S_1 = 25$ at hop 1, $S_2 = 10$ at hop 2, bounding the receptive field per target node to $25 \times 10 = 250$ neighbors regardless of hub degree) and learns an aggregator (`mean`, `LSTM`, or `max-pool`). This enables **inductive** generalization to brand-new unseen nodes in production fraud and recommendation graphs.
+- **GAT (Graph Attention Networks):** Learns attention weights $\alpha_{vu}$ over neighbors so a node can prioritize high-signal connections (e.g., suspicious wire transfers) over noisy neighbors.
 
 ---
 
 ## 3. Representation Learning & Self-Supervised Pretraining
 
-How do models learn rich visual and semantic features without millions of manual labels?
+Labeled datasets are expensive, while unlabeled images, audio, and logs are abundant. Representation learning trains encoders $f_\theta(x) \to z$ that map raw high-dimensional inputs into compact, semantically structured embeddings.
 
-- **Autoencoders (AE):** Compress input $x \to$ tiny bottleneck latent $z \to$ reconstruct $\hat{x}$. Forces the bottleneck to capture only essential structure (denoising, anomaly detection).
-- **Variational Autoencoders (VAEs):** Instead of encoding a single point $z$, encode a **probability distribution** ($\mu, \sigma$) regularized by KL divergence toward $\mathcal{N}(0, I)$—making the latent space smooth and **generative** (critical for Latent Diffusion like Stable Diffusion!).
-- **Self-Supervised Contrastive Learning (`SimCLR`):** Creates two augmented crops of the same photo (positive pair) vs. crops from other photos (negatives) and trains a **Metric Learning** contrastive loss so same-image views align closely.
-- **Masked Autoencoders (`MAE`):** Randomly masks **75% of image patches** and trains a ViT encoder-decoder to reconstruct missing pixels—learning deep visual physics with zero labels.
+- **Autoencoders (AE):** An encoder compresses $x \in \mathbb{R}^{D}$ to a tight bottleneck $z \in \mathbb{R}^{d}$ ($d \ll D$), and a decoder reconstructs $\hat{x}$ minimizing $\|x - \hat{x}\|_2^2$. Great for compression and anomaly detection (unseen anomalies fail to reconstruct cleanly), **but** the latent space has dead holes—sampling a random $z$ yields garbage.
+- **Variational Autoencoders (VAEs):** Instead of a point $z$, the encoder outputs mean $\mu$ and log-variance $\log \sigma^2$. To backpropagate through random sampling, VAEs use the **reparameterization trick**:
+  $$z = \mu + \sigma \odot \epsilon, \quad \epsilon \sim \mathcal{N}(0, I)$$
+  The loss balances **reconstruction fidelity** against a **KL-divergence penalty** $D_{\text{KL}}(q(z|x) \,\|\, \mathcal{N}(0, I))$ that packs codes smoothly around the origin—making latent interpolation smooth and powering Latent Diffusion models (Stable Diffusion compresses $512 \times 512 \times 3$ images into $64 \times 64 \times 4$ VAE latents).
+- **SimCLR (Contrastive Self-Supervised Learning):** Takes one image, applies two random augmentations (crop, color jitter) to create a **positive pair** $(x_i, x_j)$, and treats all other $2(B-1)$ images in the batch as **negatives**. Using the **InfoNCE** loss with temperature $\tau$, it pulls positive embeddings together on the unit hypersphere while pushing negatives apart. Because SimCLR needs many negatives per step, it relies on **large batch sizes** (e.g., `4,096`) or a momentum memory queue (MoCo).
+- **Masked Autoencoders (MAE):** Randomly masks **75% of $16 \times 16$ image patches**, feeds *only the visible 25% of tokens* into a heavy ViT encoder (cutting encoder FLOPs and memory by **~4&times;**!), then uses a tiny lightweight decoder with `[MASK]` tokens to reconstruct raw missing pixels. Because 75% is missing, the model cannot cheat via local interpolation—it must learn object geometry, textures, and semantic parts.
 
 <KeyTakeaway title="Universal Representation Principle">
-  Whether you use <strong>CNNs</strong> for grids, <strong>GNNs</strong> for graphs, or <strong>ViTs + SimCLR/MAE</strong> for self-supervised vision, the goal is identical: turn messy raw inputs into compact, structured vector representations.
+  Every domain-specific architecture encodes a structural prior: <strong>CNNs</strong> exploit 2D locality, <strong>TCNs/LSTMs</strong> exploit temporal order, <strong>GNNs</strong> enforce permutation equivariance over arbitrary graphs, and <strong>VAEs/SimCLR/MAE</strong> turn unlabeled data into smooth, reusable vector spaces.
 </KeyTakeaway>
 
 ---
 
-## 4. Hands-On Lab: 2D Image Edge-Detection Convolution in NumPy
+## 4. Common Pitfalls & Engineering Intuition
+
+- **GNN Over-Smoothing:** Stacking too many GNN layers (often `> 4–6` hops) causes every node's representation to average across the whole graph until all nodes collapse to nearly identical vectors! Unlike CNNs/ResNets (150+ layers), most production GNNs use **2–4 layers** with residual/skip connections or Jumping Knowledge.
+- **ViT vs. CNN Data Regime Trap:** Dropping a vanilla ViT-Base (`86M` params) onto a `5,000`-image medical classification dataset from scratch almost always loses to a pretrained `ConvNeXt-Tiny` or `ResNet-50`. Either use a **pretrained ViT** or stick with modern CNNs when labeled data is scarce.
+- **Contrastive Collapse in SimCLR:** Without enough negative pairs (small batch size) or proper L2 normalization + temperature scaling $\tau$, contrastive encoders suffer **representation collapse** where every input maps to the same constant vector.
+- **Anchor &amp; Stride Mismatch in CNNs:** If your input object is smaller than your network's total output stride (e.g., `stride=32` at the final feature map means each grid cell covers a $32 \times 32$ pixel region), tiny objects (`12x12` px) vanish unless you attach multi-scale feature pyramids (**FPN**).
+
+---
+
+## 5. Hands-On Lab: 2D Image Edge-Detection Convolution in NumPy
 
 Run a sliding $3\times 3$ Sobel vertical edge-detection kernel across a $6\times 6$ grayscale image to inspect the exact output feature map produced by a CNN layer!
 
@@ -104,7 +175,7 @@ print(feature_map.astype(int))`}
 
 ---
 
-## 5. Knowledge Check
+## 6. Knowledge Check
 
 <QuizCard
   client:visible
@@ -118,4 +189,60 @@ print(feature_map.astype(int))`}
   ]}
   correctIndex={1}
   explanation="In real-world graphs, celebrity/hub nodes can have millions of edges. GraphSAGE samples fixed-size neighborhoods so mini-batch training stays bounded and generalizes inductively to new nodes."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-09-q2"
+  question="Given a 64x64 feature map, a 3x3 convolution kernel, padding=1, and stride=2, what is the exact spatial size of the output feature map?"
+  options={[
+    "32x32",
+    "31x31",
+    "64x64",
+    "16x16"
+  ]}
+  correctIndex={0}
+  explanation="Using floor((W_in + 2P - K) / S) + 1 = floor((64 + 2(1) - 3) / 2) + 1 = floor(63 / 2) + 1 = 31 + 1 = 32, giving a 32x32 output."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-09-q3"
+  question="How do ResNet skip connections (y = F(x) + x) prevent gradients from vanishing in networks with 100+ layers?"
+  options={[
+    "They replace ReLU activations with linear layers",
+    "They double the learning rate after every residual block",
+    "The derivative dy/dx = I + dF/dx contains an additive identity term that lets gradients flow directly to earlier layers",
+    "They freeze early convolutional kernels during backpropagation"
+  ]}
+  correctIndex={2}
+  explanation="Because the residual block adds x directly to F(x), backpropagation passes gradients straight through the identity branch I without being attenuated solely by repeated weight multiplications."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-09-q4"
+  question="Why do Masked Autoencoders (MAE) achieve ~4x lower encoder compute than standard dense reconstruction when masking 75% of image patches?"
+  options={[
+    "MAE downsamples the image to 16x16 pixels before encoding",
+    "MAE converts the ViT encoder into a 1-layer MLP",
+    "MAE drops all positional embeddings during pretraining",
+    "MAE feeds only the unmasked 25% of visible patch tokens through the heavy ViT encoder, adding mask tokens only in the small decoder"
+  ]}
+  correctIndex={3}
+  explanation="Since self-attention cost scales quadratically with token count and FFN cost scales linearly, feeding only 25% of patches to the deep ViT encoder slashes encoder memory and FLOPs dramatically."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-09-q5"
+  question="What happens if you stack 12 standard GCN message-passing layers on a connected graph instead of 2 to 4 layers?"
+  options={[
+    "Over-smoothing occurs: repeated neighbor averaging makes all node embeddings converge toward nearly indistinguishable vectors",
+    "Every node becomes disconnected from its 1-hop neighbors",
+    "The graph automatically converts into a 2D image tensor",
+    "Training speed increases exponentially with more layers"
+  ]}
+  correctIndex={0}
+  explanation="Repeatedly averaging neighborhood embeddings acts like a low-pass filter on the graph; after too many hops, local distinctions wash out in a failure mode called over-smoothing."
 />

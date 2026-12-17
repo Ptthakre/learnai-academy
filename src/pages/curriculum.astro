@@ -24,17 +24,24 @@ const lessonMetadata = lessons.map((lesson) => ({
   title="Full Curriculum"
   description="Complete 17-module Artificial Intelligence curriculum spanning Stages 0–5 from first principles to production MLOps and AI Governance."
 >
-  <section class="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16">
-    <header class="mb-10">
-      <span class="text-xs font-semibold uppercase tracking-wider text-[#1a73e8]">
-        Structured Stage 0–5 Roadmap
-      </span>
-      <h1 class="mt-2 text-3xl sm:text-4xl font-bold tracking-tight text-[#202124]">
-        Complete Artificial Intelligence Curriculum
-      </h1>
-      <p class="mt-3 max-w-2xl text-sm sm:text-base text-[#5f6368] leading-relaxed">
-        Follow these {lessons.length} modules in order—or search any concept below—to master AI from foundational taxonomy and mathematics to Transformers, Reinforcement Learning, Agents, and Production Safety.
-      </p>
+  <section class="site-container py-10 sm:py-14 lg:py-16">
+    <header class="mb-8 sm:mb-10 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+      <div>
+        <span class="text-xs font-semibold uppercase tracking-wider text-brand">
+          Structured Stage 0–5 Roadmap
+        </span>
+        <h1 class="mt-2 text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-ink">
+          Complete Artificial Intelligence Curriculum
+        </h1>
+        <p class="mt-3 max-w-3xl text-sm sm:text-base text-muted leading-relaxed">
+          Follow these {lessons.length} modules in order—or search any concept below—to master AI from foundational taxonomy and mathematics to Transformers, Reinforcement Learning, Agents, and Production Safety.
+        </p>
+      </div>
+      <div class="shrink-0 flex items-center gap-2 text-xs font-mono text-muted">
+        <span class="rounded-full border border-line bg-surface px-3 py-1.5">
+          {lessons.length} Modules &bull; {lessons.length * 5} Practice MCQs
+        </span>
+      </div>
     </header>
 
     <CurriculumProgress client:load lessons={lessonMetadata} />

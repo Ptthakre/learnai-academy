@@ -165,36 +165,36 @@ export default function WasmPythonRepl({
   const lineCount = Math.max(6, code.split('\n').length + 1);
 
   return (
-    <div className="my-8 overflow-hidden rounded-2xl border border-[#dadce0] bg-white shadow-google-sm">
-      {/* Colab-style Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dadce0] bg-[#f8f9fa] px-4 py-3">
+    <div className="my-8 overflow-hidden rounded-2xl border border-line bg-surface shadow-card-sm not-prose">
+      {/* Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface2/80 px-4 py-3">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#202124]">
-            <Terminal className="h-4 w-4 text-[#1a73e8]" />
+          <div className="flex items-center gap-2 text-xs font-bold text-ink">
+            <Terminal className="h-4 w-4 text-brand" />
             <span>{title}</span>
           </div>
-          <p className="mt-0.5 text-[11px] text-[#5f6368]">{description}</p>
+          <p className="mt-0.5 text-[11px] text-muted">{description}</p>
         </div>
 
         <div className="flex items-center gap-2">
           {runCount > 0 && (
-            <span className="hidden sm:inline text-[11px] font-mono text-[#5f6368]">
+            <span className="hidden sm:inline text-[11px] font-mono text-muted">
               Runs: {runCount}
             </span>
           )}
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1 rounded-full border border-[#dadce0] bg-white px-3 py-1.5 text-xs font-medium text-[#3c4043] hover:bg-[#f1f3f4] transition"
+            className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-body hover:bg-surface2 transition"
             title="Copy code"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-[#1e8e3e]" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? <Check className="h-3.5 w-3.5 text-ok" /> : <Copy className="h-3.5 w-3.5" />}
             <span className="hidden sm:inline">{copied ? 'Copied' : 'Copy'}</span>
           </button>
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1 rounded-full border border-[#dadce0] bg-white px-3 py-1.5 text-xs font-medium text-[#3c4043] hover:bg-[#f1f3f4] transition"
+            className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-body hover:bg-surface2 transition"
             title="Reset code"
           >
             <RotateCcw className="h-3.5 w-3.5" />
@@ -204,7 +204,7 @@ export default function WasmPythonRepl({
             type="button"
             onClick={handleRun}
             disabled={status === 'loading' || status === 'running'}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#1a73e8] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#1557b0] disabled:opacity-60 shadow-sm transition"
+            className="inline-flex items-center gap-1.5 rounded-full bg-brand-solid px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-hover disabled:opacity-60 shadow-card-sm transition"
           >
             {status === 'loading' || status === 'running' ? (
               <>
@@ -221,30 +221,30 @@ export default function WasmPythonRepl({
         </div>
       </div>
 
-      {/* Dark Colab-style Code Cell */}
-      <div className="bg-[#1e1f20] p-4">
+      {/* Code Cell */}
+      <div className="bg-[#0b1120] p-4">
         <textarea
           value={code}
           onChange={(e) => setCode(e.target.value)}
           rows={Math.min(24, lineCount)}
           spellCheck={false}
           aria-label="Python code editor"
-          className="w-full resize-y bg-transparent font-mono text-xs sm:text-[13px] leading-relaxed text-[#e8eaed] focus:outline-none"
+          className="w-full resize-y bg-transparent font-mono text-xs sm:text-[13px] leading-relaxed text-[#e2e8f0] focus:outline-none"
         />
       </div>
 
       {/* Output Console */}
-      <div className="border-t border-[#3c4043] bg-[#131416] px-4 py-3">
-        <div className="mb-1.5 flex items-center justify-between text-[11px] font-mono text-[#9aa0a6]">
+      <div className="border-t border-slate-800 bg-[#060a14] px-4 py-3">
+        <div className="mb-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400">
           <span className="flex items-center gap-1.5">
-            <Cpu className="h-3 w-3" />
+            <Cpu className="h-3 w-3 text-cyan-400" />
             OUTPUT CONSOLE
           </span>
-          {elapsedMs !== null && <span className="text-[#81c995]">{elapsedMs} ms</span>}
+          {elapsedMs !== null && <span className="text-emerald-400">{elapsedMs} ms</span>}
         </div>
         <pre
-          className={`min-h-[48px] max-h-64 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed ${
-            status === 'error' ? 'text-[#f28b82]' : 'text-[#81c995]'
+          className={`min-h-[48px] max-h-64 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed border-0 bg-transparent p-0 shadow-none ${
+            status === 'error' ? 'text-rose-400' : 'text-emerald-300'
           }`}
         >
           {output || 'Click "Run Python" to execute this lab.'}

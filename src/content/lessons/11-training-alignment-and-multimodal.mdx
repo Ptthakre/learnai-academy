@@ -3,7 +3,7 @@ title: "Post-Training, PEFT, Reasoning & Multimodal Generation"
 moduleNumber: 11
 phase: "Stage 4: Modern Frontier AI (LLMs, Multimodal & RL)"
 durationMinutes: 35
-description: "Follow how foundation models are aligned and adapted—SFT, RLHF, DPO, GRPO, LoRA/QLoRA/DoRA, Chain/Tree-of-Thoughts, PRMs, Constrained Decoding—and explore GANs, Diffusion, Flow Matching, VLMs, Whisper & Audio/Video synthesis."
+description: "Follow how foundation models are aligned and adapted—SFT, RLHF, DPO, GRPO, LoRA/QLoRA/DoRA, Chain/Tree-of-Thoughts, PRMs, Constrained Decoding—and explore GANs, Diffusion, Flow Matching, VLMs & Whisper."
 keyOutcomes:
   - "Compare SFT, RLHF (PPO), DPO, and GRPO (Group Relative Policy Optimization)"
   - "Understand Parameter-Efficient Fine-Tuning: LoRA, QLoRA, DoRA, Prefix Tuning & Adapters"
@@ -20,52 +20,78 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. Post-Training & Alignment: Turning Base Models Into Assistants
 
-Pretraining on trillions of tokens yields a raw **Base Model** that completes documents rather than obeying instructions. Aligning it involves:
+Pretraining on trillions of tokens via next-token prediction yields a raw **Base Model**—an uncanny document simulator that happily finishes a question with *another* question instead of answering it. Turning a base model into a helpful, verifiable assistant happens in post-training:
 
-1. **Supervised Fine-Tuning (SFT):** Trains on curated `(System, User, Assistant)` conversations so the model learns formatting, refusal boundaries, and instruction adherence.
-2. **RLHF (Reinforcement Learning from Human Feedback):** Trains a **Reward Model** on human preference pairs (`Chosen > Rejected`), then optimizes the LLM with **PPO** plus a KL-divergence leash so it doesn't drift into reward-hacking gibberish.
-3. **DPO (Direct Preference Optimization):** Eliminates the separate Reward Model altogether—optimizing preference pairs directly via a simple classification objective.
-4. **GRPO (Group Relative Policy Optimization):** Samples a *group* of candidate solutions per prompt (e.g., 8 math/code attempts), scores them with deterministic verifiers, and reinforces answers scoring above the group average—eliminating the bulky Critic network in PPO (powering DeepSeek-R1!).
+1. **Supervised Fine-Tuning (SFT):** Trains on curated `(System, User, Assistant)` demonstrations with cross-entropy loss masked to only the assistant's response tokens. SFT teaches chat formatting, tool-call schemas, and refusal boundaries—essentially **eliciting** knowledge already absorbed during pretraining.
+2. **RLHF (Reinforcement Learning from Human Feedback / PPO):**
+   - Step 1: Train a separate **Reward Model** $r_\phi(x, y)$ on human preference pairs ($y_w \succ y_l$).
+   - Step 2: Optimize the policy LLM $\pi_\theta$ using **PPO**, maximizing reward minus a **KL-divergence leash** so the model doesn't exploit reward-model loopholes into repetitive gibberish:
+     $$\max_{\theta} \;\mathbb{E}\left[r_\phi(x, y) - \beta \, D_{\text{KL}}\big(\pi_\theta(y|x) \,\|\, \pi_{\text{ref}}(y|x)\big)\right]$$
+   - **VRAM Cost:** PPO normally holds **4 models** in GPU memory simultaneously (Active Policy, Frozen Reference, Reward Model, and Value Critic).
+3. **DPO (Direct Preference Optimization):** Mathematically reparameterizes the optimal RLHF reward in closed form as $\hat{r}(x, y) = \beta \log \frac{\pi_\theta(y|x)}{\pi_{\text{ref}}(y|x)}$, eliminating the Reward Model and PPO loop altogether! DPO optimizes a simple binary cross-entropy margin directly on preference pairs (`Chosen` vs. `Rejected`) with only **2 models** in memory (Policy + Reference).
+4. **GRPO (Group Relative Policy Optimization):** Designed for **verifiable reasoning** (math, unit-tested code). Instead of maintaining a heavyweight Value Critic network (which is as large as the Policy in PPO), GRPO samples a group of $G$ rollouts $\{o_1, \dots, o_G\}$ for the same prompt, scores them with a deterministic verifier or rule-based reward, and computes each response's **relative advantage** within the group:
+   $$A_i = \frac{r_i - \text{mean}(\{r_1, \dots, r_G\})}{\text{std}(\{r_1, \dots, r_G\})}$$
+   Powering **DeepSeek-R1**, GRPO cuts RL memory nearly in half and naturally incentivizes self-verification and backtracking behaviors when they lead to correct solutions.
+
+| Method | Models in Memory | On-Policy Rollouts? | Best Used For |
+| :--- | :--- | :--- | :--- |
+| **SFT** | 1 (Policy) | No (static dataset) | Teaching format, tone, tool syntax, domain style |
+| **PPO (RLHF)** | 4 (Policy, Ref, Reward, Critic) | Yes | Open-ended helpfulness &amp; safety alignment |
+| **DPO** | 2 (Policy, Ref) | No (offline pairs) | Lightweight preference tuning without RL infra |
+| **GRPO** | 2–3 (Policy, Ref, optional RM) | Yes (group sampling) | Verifiable math, coding, logic &amp; reasoning emergence |
 
 ---
 
 ## 2. Parameter-Efficient Fine-Tuning (PEFT)
 
-Instead of updating all billions of parameters during adaptation:
+Full fine-tuning of a `70B` model in mixed precision with **AdamW** requires storing weights (`2` bytes), gradients (`2` bytes), FP32 master weights (`4` bytes), and Adam momentum + variance (`8` bytes) = **`16 bytes/param` $\approx 1.12\text{ TB}$ of VRAM** before activations! PEFT slashes this by freezing base weights $W_0$:
 
-- **Adapters & Prefix Tuning:** Insert tiny trainable bottleneck modules between layers (**Adapters**) or prepend learnable virtual soft-token vectors (**Prefix Tuning**) while freezing base weights.
-- **LoRA (Low-Rank Adaptation):** Freezes $W_0$ and learns low-rank update $\Delta W = \frac{\alpha}{r} B A$ ($r \ll d$), cutting trainable parameters by **99%+** with zero extra inference latency once merged ($W' = W_0 + \Delta W$).
-- **QLoRA:** Quantizes frozen base weights $W_0$ to **4-bit NormalFloat (NF4)** with double quantization, allowing 70B models to fine-tune on a single 48GB GPU.
-- **DoRA (Weight-Decomposed LoRA):** Splits weights into **Magnitude** and **Direction** ($W = m \frac{V}{\|V\|}$) and applies LoRA only to direction updates—closing the accuracy gap with full fine-tuning.
+- **Adapters & Prefix Tuning:** Insert tiny trainable bottleneck MLPs between frozen Transformer sublayers (**Adapters**, adding slight inference latency) or prepend trainable continuous "soft prompt" vectors to Key/Value matrices (**Prefix Tuning**).
+- **LoRA (Low-Rank Adaptation):** Freezes $W_0 \in \mathbb{R}^{d \times d}$ and injects a rank-decomposed update $\Delta W = \frac{\alpha}{r} B A$, where $A \in \mathbb{R}^{r \times d}$ and $B \in \mathbb{R}^{d \times r}$ with $r \ll d$ (`B` initialized to `0`, `A` Gaussian so $\Delta W = 0$ at step 0).
+  - **Exact Parameter Math:** For a `4096 x 4096` projection (`16,777,216` params), LoRA at rank `r = 16` trains only $16 \times 4096 + 4096 \times 16 = \mathbf{131{,}072}$ parameters—a **99.22% reduction (128&times; fewer weights)**!
+  - **Zero Inference Latency:** After training, simply merge $W' = W_0 + \frac{\alpha}{r}BA$ into one weight matrix—or swap lightweight LoRA adapters dynamically per tenant at serving time!
+- **QLoRA:** Quantizes frozen $W_0$ to **4-bit NormalFloat (NF4)** (`0.5 bytes/param` + double quantization for scale constants) and uses paged unified memory so a `70B` model (`~35 GB` base weights) fine-tunes on a **single 48GB GPU**.
+- **DoRA (Weight-Decomposed Low-Rank Adaptation):** Decomposes pretrained weights into **magnitude** $m$ and **direction** $V / \|V\|_c$ ($W = m \frac{W_0 + \Delta W}{\|W_0 + \Delta W\|_c}$), mimicking how full fine-tuning couples magnitude and direction updates and closing the remaining accuracy gap vs. full fine-tuning.
 
 ---
 
 ## 3. Reasoning, Test-Time Compute & Constrained Decoding
 
-- **Chain-of-Thought (CoT):** Emitting intermediate reasoning tokens gives the model extra computation steps before committing to an answer.
-- **Tree-of-Thoughts (ToT):** Branches out multiple candidate reasoning paths and evaluates/backtracks via BFS/DFS lookahead.
-- **Process Reward Models (PRMs) & Inference-Time Scaling:** Unlike Outcome Reward Models (which only grade the final answer), **PRMs score every intermediate reasoning step**—guiding test-time search so spending 10&times; more thinking tokens yields dramatically higher accuracy on hard math and coding.
-- **Structured / Constrained Decoding:** Masks out invalid vocabulary tokens at every decoding step using a finite-state machine or JSON-schema grammar—**guaranteeing 100% valid JSON, regex, or SQL syntax**!
+Historically, intelligence only scaled by making pretraining bigger. Modern frontier AI unlocks a second scaling axis: **Inference-Time (Test-Time) Compute**.
+
+- **Chain-of-Thought (CoT):** Because each Transformer forward pass performs a fixed amount of computation per generated token, forcing an LLM to answer `"hard_integral = ?"` in 1 token starves it of compute. Generating intermediate **thinking tokens** turns the context window into a working scratchpad, giving the model $O(T)$ sequential computation steps before committing to an answer.
+- **Tree-of-Thoughts (ToT) & Best-of-N:** Samples multiple candidate reasoning branches and uses lookahead search (BFS/DFS) or a verifier to prune dead ends and select the winning trajectory.
+- **Process Reward Models (PRMs):** An **Outcome Reward Model (ORM)** only grades the final answer—providing sparse feedback if step 3 of a 10-step proof went wrong. A **PRM scores every intermediate step**, letting search algorithms backtrack immediately at flawed derivations and turn extra test-time tokens into reliable accuracy gains.
+- **Structured / Constrained Decoding:** At every generation step, a finite-state machine (FSM) or JSON-schema grammar inspects the current partial output and masks invalid vocabulary token logits to $-\infty$ *before* softmax sampling—**guaranteeing 100% schema-valid JSON, SQL, or regex** with near-zero overhead!
 
 ---
 
 ## 4. Multimodal Generation: Vision, Audio & Video
 
-Generative AI extends far beyond text:
+Generative AI shares a surprisingly unified mathematical toolkit across pixels, waveforms, and video frames:
 
-- **GANs (Generative Adversarial Networks):** Pit a **Generator** (forger) against a **Discriminator** (detective) in a minimax game; fast single-step generation, though notoriously tricky to stabilize (**mode collapse**).
-- **Diffusion Models (`DDPM`) & Latent Diffusion:** Learn to **iteratively denoise** pure Gaussian noise $\mathcal{N}(0, I)$ into crisp images across 20–50 steps. **Latent Diffusion** (Stable Diffusion) compresses images into a compact **VAE latent space** first—making generation ~50&times; faster!
-- **Flow Matching:** Learns straight-line velocity vector fields connecting noise directly to data distributions, enabling high-fidelity images/video in far fewer sampling steps than curved DDPM paths.
-- **Vision-Language Models (VLMs):** Connect a **Vision Transformer (ViT)** image encoder into an LLM decoder via a projection bridge (LLaVA, Gemini, GPT-4o), enabling visual reasoning over charts, UI screenshots, and diagrams.
-- **Speech & Audio/Video Synthesis:** **Whisper** uses an Encoder–Decoder Transformer trained on 680k hours of multilingual audio for robust speech-to-text; **Neural Audio Codecs** and **Spatiotemporal Video Diffusion Transformers (DiT)** tokenize and synthesize high-fidelity speech, music, and video.
+- **GANs (Generative Adversarial Networks):** Train a **Generator** (forger) against a **Discriminator** (critic) in a minimax game. Fast single-pass generation, **but** prone to unstable training oscillations and **mode collapse** (generating only a few high-scoring face types instead of full diversity).
+- **Diffusion Models (`DDPM`) & Latent Diffusion:** Start from data $x_0$, gradually add Gaussian noise over $T$ steps, and train a U-Net or Diffusion Transformer (**DiT**) to predict and subtract the noise across `20–50` reverse steps.
+  - **Why Latent Diffusion?** Denoising raw `512 x 512 x 3` (`786,432` values) across 50 steps is brutally slow. Compressing into a **VAE latent space** (`64 x 64 x 4 = 16,384` values) cuts spatial-channel dimensionality by **48&times;**, making generation fast enough for consumer GPUs while preserving photorealistic detail via the VAE decoder.
+- **Flow Matching (Rectified Flow):** Instead of curving along noisy stochastic DDPM paths, Flow Matching learns a straight-line velocity vector field $v_\theta(x_t, t)$ transporting Gaussian noise $x_0 \sim \mathcal{N}(0, I)$ directly to data $x_1$ via ODE integration ($x_t = (1-t)x_0 + t x_1$)—producing sharper images and video in far fewer steps (Flux, SD3, Sora-class DiTs).
+- **Vision-Language Models (VLMs):** Pair a **ViT image encoder** (e.g., SigLIP) with a projection MLP/resampler that maps visual patch embeddings straight into the LLM's token embedding space, allowing unified attention over interleaved text, charts, code screenshots, and UIs.
+- **Speech & Audio/Video Synthesis:** **Whisper** transforms audio into 80-channel log-Mel spectrograms and feeds them into an Encoder–Decoder Transformer trained on `680K` hours of multilingual speech. Modern audio/video models tokenize waveforms with **Residual Vector Quantization (RVQ) neural codecs** or denoise **3D spatiotemporal patches** `(time, height, width)` inside Diffusion Transformers (**DiT**).
 
 <KeyTakeaway title="The Convergence of Modalities">
-  Whether generating text, images, audio, or video, modern frontier models increasingly share the same core Transformer + Tokenization/Latent Diffusion backbone—differing mostly in how inputs are patched into tokens and denoised or decoded.
+  Modern frontier systems converge on two pillars: <strong>Transformer / DiT backbones</strong> operating over discrete or continuous tokens (subwords, ViT patches, VAE latents, RVQ audio codes) and <strong>reward-driven post-training</strong> (SFT, DPO, GRPO) that converts raw prediction into goal-directed reasoning.
 </KeyTakeaway>
 
 ---
 
-## 5. Hands-On Lab: Cross-Entropy Loss, Perplexity & Temperature Sampling
+## 5. Common Pitfalls & Engineering Intuition
+
+- **DPO Likelihood Displacement (Offline Drift):** Because vanilla DPO increases the gap between chosen and rejected probabilities *without* generating fresh on-policy rollouts, over-training DPO can accidentally push down the absolute probability of **both** chosen and rejected answers, hurting calibration and reasoning diversity.
+- **Constrained Decoding Hurts Unstructured Reasoning:** Never force a model straight into a strict JSON schema *before* it thinks! Requiring `{"answer": 42}` on token 1 prevents Chain-of-Thought reasoning; instead, include a `"reasoning"` field *first* in the schema or let the model think freely in `<think>` tags before enforcing JSON output.
+- **VLM Token Explosion on High-Res Images:** Tiling a 4K screenshot into dynamic high-resolution ViT crops can easily consume **`1,500–3,000+` image tokens** per image—watch your context budget and prefill latency in multi-image agent loops!
+
+---
+
+## 6. Hands-On Lab: Cross-Entropy Loss, Perplexity & Temperature Sampling
 
 Experiment with how Cross-Entropy loss, Perplexity ($\exp(\text{Loss})$), and Temperature scaling behave during LLM decoding!
 
@@ -97,7 +123,7 @@ for temp in [0.2, 1.0, 2.0]:
 
 ---
 
-## 6. Knowledge Check
+## 7. Knowledge Check
 
 <QuizCard
   client:visible
@@ -111,4 +137,60 @@ for temp in [0.2, 1.0, 2.0]:
   ]}
   correctIndex={1}
   explanation="Denoising millions of raw pixels across 50 steps is prohibitively slow. A VAE compresses images (e.g. 512x512x3 -> 64x64x4) into a compact latent space where diffusion runs orders of magnitude faster."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-11-q2"
+  question="How does GRPO (Group Relative Policy Optimization) dramatically cut GPU memory during reasoning RL compared to standard PPO?"
+  options={[
+    "It drops the separate Value Critic network by sampling a group of answers per prompt and normalizing each reward against the group's mean and standard deviation",
+    "It eliminates the active policy weights during training",
+    "It replaces gradient descent with k-Means clustering",
+    "It trains only on 1-token answers"
+  ]}
+  correctIndex={0}
+  explanation="PPO requires a Value Critic model roughly as large as the policy LLM to estimate baselines. GRPO estimates the baseline directly from the average reward of G sampled rollouts for the same prompt, removing the Critic."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-11-q3"
+  question="A linear layer has shape 4096 x 4096 (~16.78M parameters). You attach a LoRA adapter with rank r = 8. Approximately how many trainable parameters does that LoRA adapter add?"
+  options={[
+    "8.39 million parameters",
+    "16.78 million parameters",
+    "65,536 parameters (8 * 4096 + 4096 * 8), cutting trainable weights by >99.6%",
+    "512 parameters"
+  ]}
+  correctIndex={2}
+  explanation="LoRA factors Delta W into B (4096 x 8) and A (8 x 4096), totaling 2 * 8 * 4096 = 65,536 parameters—less than 0.4% of the original 16.78M matrix—and can be merged back into W0 for zero inference overhead."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-11-q4"
+  question="Why does a Process Reward Model (PRM) outperform an Outcome Reward Model (ORM) when guiding test-time tree search on multi-step math or code problems?"
+  options={[
+    "PRMs require no training data",
+    "PRMs compress images into 4-bit NormalFloat",
+    "PRMs eliminate the need for tokenizers",
+    "PRMs score every intermediate reasoning step, letting search detect and prune flawed steps early rather than waiting until the final answer"
+  ]}
+  correctIndex={3}
+  explanation="An ORM only signals whether the final answer was right or wrong, giving no localization of where a 12-step proof broke. PRMs assign step-level credit so search algorithms can backtrack immediately at weak steps."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-11-q5"
+  question="What happens if you apply strict JSON-schema constrained decoding starting at token 1 without allowing a scratchpad or 'reasoning' field first?"
+  options={[
+    "Accuracy on complex tasks often drops because syntax constraints block the model from emitting intermediate Chain-of-Thought tokens before committing to the answer",
+    "The model automatically switches to Flow Matching",
+    "The KV cache shrinks to zero bytes",
+    "Perplexity drops to 0.0 on all prompts"
+  ]}
+  correctIndex={0}
+  explanation="Strict formatting on the very first token forces the model to produce the final answer in one forward pass without intermediate reasoning tokens. Including a 'reasoning' field first—or thinking before JSON—restores accuracy."
 />

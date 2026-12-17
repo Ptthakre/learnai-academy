@@ -20,62 +20,115 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. Core Architecture: Computational Graphs & Autograd
 
-An artificial neuron computes $a = \sigma(\mathbf{w}\cdot\mathbf{x} + b)$. Stacking layers forms a **Multi-Layer Perceptron (MLP)** where each hidden layer runs $H = \sigma(XW + \mathbf{b})$.
+An artificial neuron computes $a = \sigma(\mathbf{w}\cdot\mathbf{x} + b)$. Stacking layers forms a **Multi-Layer Perceptron (MLP)** where each hidden layer applies an affine transform followed by a non-linearity: $H = \sigma(XW + \mathbf{b})$. Why do we *need* $\sigma$? Without a non-linear activation, two stacked linear layers $W_2(W_1 \mathbf{x})$ collapse mathematically into a single linear matrix $W_{\text{eff}} \mathbf{x}$—no deeper than logistic regression!
 
-Modern deep learning frameworks (PyTorch, JAX) track every mathematical operation during the **Forward Pass** inside a **Directed Acyclic Computational Graph**:
-- Each node stores its inputs and local derivative rule.
-- When you call `loss.backward()`, **Automatic Differentiation (Autograd)** walks that graph in reverse using the Chain Rule, accumulating exact gradients $\frac{\partial \mathcal{L}}{\partial W}$ on every tensor automatically!
+### Mental Model: The Forward Tape & The Reverse Blame Assignment
+Modern frameworks (PyTorch, JAX) track every operation during the **Forward Pass** on a **Directed Acyclic Computational Graph** (like recording a tape of arithmetic steps):
+- Every node caches its inputs and knows its *local* derivative rule (e.g., for $c = a \cdot b$, $\frac{\partial c}{\partial a} = b$ and $\frac{\partial c}{\partial b} = a$).
+- Calling `loss.backward()` walks the graph in **reverse topological order** using the **Chain Rule** of calculus:
+  $$\text{upstream\_grad} \times \text{local\_grad} \longrightarrow \text{downstream\_grad}$$
+  Each parameter receives its exact blame $\frac{\partial \mathcal{L}}{\partial w}$ showing how much nudging $w$ up changes the final loss.
+
+### Worked Step-by-Step Walkthrough: Forward & Backward Pass by Hand
+
+Let's trace **one tiny neuron** with input $x = 2.0$, weight $w = -1.5$, bias $b = 4.0$, Sigmoid activation $\hat{y} = \sigma(z)$, and squared error loss $\mathcal{L} = (\hat{y} - y)^2$ against target $y = 1.0$:
+
+| Stage | Operation | Forward Value | Local Derivative | Downstream Gradient ($\frac{\partial \mathcal{L}}{\partial \text{input}}$) |
+| :--- | :--- | :--- | :--- | :--- |
+| 1. Linear | $z = w \cdot x + b$ | $z = (-1.5)(2.0) + 4.0 = 1.0$ | $\frac{\partial z}{\partial w} = x = 2.0$, $\frac{\partial z}{\partial b} = 1$ | $\frac{\partial \mathcal{L}}{\partial w} = -0.2114$, $\frac{\partial \mathcal{L}}{\partial b} = -0.1057$ |
+| 2. Sigmoid | $\hat{y} = \sigma(z)$ | $\hat{y} = \frac{1}{1+e^{-1.0}} \approx 0.7311$ | $\sigma'(z) = \hat{y}(1-\hat{y}) \approx 0.1966$ | $\frac{\partial \mathcal{L}}{\partial z} = (-0.5378)(0.1966) \approx -0.1057$ |
+| 3. Loss | $\mathcal{L} = (\hat{y} - y)^2$ | $\mathcal{L} = (0.7311 - 1.0)^2 \approx 0.0723$ | $\frac{\partial \mathcal{L}}{\partial \hat{y}} = 2(\hat{y} - y) \approx -0.5378$ | $\frac{\partial \mathcal{L}}{\partial \mathcal{L}} = 1.0$ |
+
+Tracing strictly **from the loss backward** shows how each number connects:
+1. **Forward Pass:**
+   - $z = w \cdot x + b = (-1.5)(2.0) + 4.0 = 1.0$
+   - $\hat{y} = \sigma(z) = \frac{1}{1 + e^{-1.0}} \approx 0.7311$
+   - $\mathcal{L} = (\hat{y} - y)^2 = (0.7311 - 1.0)^2 = (-0.2689)^2 \approx 0.0723$
+2. **Backward Pass (Chain Rule from $\mathcal{L}$ back to $w, b$):**
+   - Start at loss: $\frac{\partial \mathcal{L}}{\partial \mathcal{L}} = 1.0$
+   - Through squared error: $\frac{\partial \mathcal{L}}{\partial \hat{y}} = 2(\hat{y} - y) = 2(0.7311 - 1.0) = -0.5378$
+   - Through sigmoid ($\sigma'(z) = \hat{y}(1 - \hat{y}) = 0.7311 \times 0.2689 \approx 0.1966$):
+     $$\frac{\partial \mathcal{L}}{\partial z} = \frac{\partial \mathcal{L}}{\partial \hat{y}} \cdot \sigma'(z) = (-0.5378)(0.1966) \approx -0.1057$$
+   - Through affine layer $z = w x + b$:
+     $$\frac{\partial \mathcal{L}}{\partial w} = \frac{\partial \mathcal{L}}{\partial z} \cdot x = (-0.1057)(2.0) = -0.2114, \qquad \frac{\partial \mathcal{L}}{\partial b} = \frac{\partial \mathcal{L}}{\partial z} \cdot 1 = -0.1057$$
+3. **Gradient Descent Update** (with $\eta = 0.1$):
+   - $w_{\text{new}} = -1.5 - 0.1(-0.2114) = -1.4789$ (nudges $w$ *up*, pushing $\hat{y}$ closer to $1.0$!)
+   - $b_{\text{new}} = 4.0 - 0.1(-0.1057) = 4.0106$
+
+Notice why **Autograd** is magical: whether a network has $1$ neuron or $70\text{ billion}$ parameters, every node only needs its tiny local derivative rule—and if a tensor feeds two branches (like a residual skip connection $y = f(x) + x$), the backward pass simply **adds** the incoming gradients from both branches!
 
 ---
 
 ## 2. Activation & Loss Functions
 
-Non-linear activations prevent multi-layer networks from collapsing into a single straight line:
+Choosing activations directly governs gradient flow through deep stacks of layers:
 
-| Activation | Formula / Behavior | Key Role |
-| :--- | :--- | :--- |
-| **Sigmoid** | $\frac{1}{1+e^{-z}} \in (0, 1)$ | Binary output probabilities; suffers saturation in deep layers. |
-| **Tanh** | $\frac{e^z - e^{-z}}{e^z + e^{-z}} \in (-1, 1)$ | Zero-centered output; common inside RNN/LSTM gates. |
-| **ReLU** | $\max(0, z)$ | Sparse, fast, non-saturating for $z > 0$; can suffer "dying ReLU" for $z < 0$. |
-| **Leaky ReLU** | $\max(\alpha z, z)$ ($\alpha \approx 0.01$) | Keeps tiny gradient alive when $z < 0$, fixing dying ReLUs. |
-| **GELU / Swish (SiLU)** | Smooth gating $z \cdot \Phi(z)$ / $z \cdot \sigma(z)$ | Modern defaults in Transformers (GPT, Llama, Gemma, Gemini). |
-| **Softmax** | $\frac{e^{z_i}}{\sum_j e^{z_j}}$ | Normalizes multi-class logits into a probability distribution. |
+| Activation | Formula / Range | Derivative Behavior | Key Role & Trade-offs |
+| :--- | :--- | :--- | :--- |
+| **Sigmoid** | $\frac{1}{1+e^{-z}} \in (0, 1)$ | Max derivative is **$0.25$** at $z=0$; near $0$ for $|z| &gt; 4$ | Binary output probabilities; **vanishing gradients** if used in deep hidden layers ($0.25^{10} \approx 10^{-6}$!). |
+| **Tanh** | $\frac{e^z - e^{-z}}{e^z + e^{-z}} \in (-1, 1)$ | $1 - \tanh^2(z)$, max $1.0$ at $z=0$ | Zero-centered (better than Sigmoid), common in RNN/LSTM gates, still saturates at extremes. |
+| **ReLU** | $\max(0, z) \in [0, \infty)$ | $1$ for $z &gt; 0$; $0$ for $z &lt; 0$ | Fast, sparse, no saturation for $z &gt; 0$; suffers **"dying ReLU"** if large negative updates push a neuron permanently into $z &lt; 0$. |
+| **Leaky ReLU** | $\max(\alpha z, z)$ ($\alpha \approx 0.01$) | $1$ for $z &gt; 0$; $\alpha$ for $z &lt; 0$ | Keeps a tiny slope alive for negative pre-activations, preventing dead neurons. |
+| **GELU / Swish (SiLU)** | $z \cdot \Phi(z)$ / $z \cdot \sigma(z)$ | Smooth, non-monotonic dip near $z \approx -1$ | Modern defaults in Transformers (GPT, Llama, Gemma, Gemini) for smoother optimization landscapes. |
+| **Softmax** | $\frac{e^{z_i}}{\sum_j e^{z_j}}$ | Coupled across all classes | Turns raw multi-class logits into a normalized probability vector summing to $1$. |
 
 ### Specialized Loss Functions Beyond MSE & Cross-Entropy
-- **Huber Loss:** Quadratic (like MSE) for small errors, linear (like MAE) for huge errors—combines smooth gradients with outlier robustness.
-- **Contrastive & Triplet Losses:** Used in **Representation & Metric Learning** (embeddings, face recognition, CLIP)—pull matching `(Anchor, Positive)` pairs closer in vector space while pushing `(Anchor, Negative)` pairs apart by at least a margin $\alpha$.
+- **Huber Loss (Smooth $L_1$):** Quadratic ($\frac{1}{2}e^2$) for small errors $|e| \le \delta$, linear ($\delta(|e| - \frac{1}{2}\delta)$) for huge errors $|e| &gt; \delta$—delivering smooth gradients near zero while preventing outlier labels from blowing up training.
+- **Contrastive & Triplet Losses:** Core to **Representation & Metric Learning** (face verification, semantic embeddings, CLIP). Triplet Loss enforces that an `Anchor` sits closer to a matching `Positive` than to a `Negative` by at least margin $\alpha$:
+  $$\mathcal{L}_{\text{Triplet}} = \max\big(0,\; d(A, P) - d(A, N) + \alpha\big)$$
 
 ---
 
 ## 3. Backpropagation & Modern Optimizers
 
-- **Batch vs. Stochastic vs. Mini-Batch GD:** Full-batch averages gradients over the whole dataset (slow); pure SGD updates on 1 sample (noisy); **Mini-Batch** (32–4,096 examples) maximizes GPU parallelism with healthy gradient noise.
-- **Momentum:** Keeps an exponential moving average of past gradients to coast smoothly through flat plateaus and damp oscillations.
-- **RMSProp:** Scales each parameter's learning rate inversely by the root-mean-square of its recent gradient magnitudes.
-- **Adam & AdamW:** Combines **Momentum** (1st moment) + **RMSProp** (2nd moment). **AdamW** decouples **Weight Decay** ($L_2$ shrinkage) from the adaptive gradient step—making it the undisputed default optimizer for training Transformers!
-- **Learning Rate Schedulers:** Training almost always starts with a **Linear Warmup** (preventing early gradient explosions when weights are random) followed by **Cosine Annealing** (smoothly decaying LR down to near-zero for fine convergence).
+Raw **Stochastic Gradient Descent (SGD)** treats every parameter with the exact same step size and bounces wildly across narrow ravine loss valleys. Modern optimizers fix both issues:
+
+- **Batch vs. SGD vs. Mini-Batch:** Full-batch averages gradients across the entire dataset (slow per step, memory-heavy); pure SGD ($B=1$) wastes GPU tensor cores; **Mini-Batch** ($B \in [32, 4096]$) saturates GPU parallelism while injecting helpful gradient noise that helps escape sharp saddle points.
+- **Momentum:** Tracks an exponential moving average of gradients ($m_t = \beta_1 m_{t-1} + (1 - \beta_1) g_t$), accelerating steadily down consistent slopes while canceling out zig-zagging oscillations.
+- **RMSProp:** Divides each parameter's update by $\sqrt{v_t + \epsilon}$, where $v_t$ tracks recent squared gradient magnitudes—automatically shrinking steps for noisy steep parameters and boosting steps for gentle flat ones.
+- **Adam vs. AdamW (Critical Distinction!):**
+  - **Adam** combines Momentum ($m_t$, 1st moment) + RMSProp ($v_t$, 2nd moment) with bias correction ($\hat{m}_t, \hat{v}_t$).
+  - **Why AdamW replaced Adam:** In original Adam, adding $L_2$ regularization ($\lambda \|W\|^2$) to the loss puts $\lambda w$ *inside* $g_t$, which then gets **divided by $\sqrt{\hat{v}_t}$**! Weights with historically huge gradients get *less* regularization shrinkage than intended. **AdamW** decouples weight decay completely from the adaptive gradient step:
+    $$w_{t+1} = w_t - \eta \left(\frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon} + \lambda w_t\right)$$
+    This single fix yields dramatically cleaner generalization and made **AdamW** the standard optimizer for Transformers.
+- **Learning Rate Schedules (Warmup + Cosine Decay):** Starting with a large LR on freshly initialized random weights causes early gradient explosions. Therefore, runs start with a **Linear Warmup** (ramping $\text{LR}$ from $0 \to \eta_{\max}$ over the first 1%–5% of steps) followed by **Cosine Annealing** smoothly decaying $\text{LR}$ toward $0$ so weights settle gracefully into flat minima.
 
 ---
 
 ## 4. Regularization, Normalization & Weight Initialization
 
-Deep networks easily suffer **vanishing/exploding gradients** unless stabilized properly:
+### Weight Initialization (Stopping Vanishing/Exploding Activations at Step 0)
+Imagine a 50-layer network where each layer multiplies signal variance by $1.2$: by layer 50, variance explodes by $1.2^{50} \approx 9,100\times$ (`NaN`!). Multiply by $0.8$ instead, and variance shrinks by $0.8^{50} \approx 0.000014$ (dead signal!).
+- **Xavier (Glorot) Init:** Sets $\text{Var}(W) = \frac{2}{n_{\text{in}} + n_{\text{out}}}$ — ideal for symmetric activations like **Tanh / Sigmoid**.
+- **He (Kaiming) Init:** Sets $\text{Var}(W) = \frac{2}{n_{\text{in}}}$ — the extra factor of $2$ compensates for **ReLU** zeroing out the negative half of activations!
 
-- **Xavier (Glorot) & He Initialization:** Scale initial random weights inversely with layer fan-in ($\text{Var}(W) = \frac{2}{n_{\text{in}}}$ for ReLU in **He init**; $\frac{2}{n_{\text{in}} + n_{\text{out}}}$ for Tanh/Sigmoid in **Xavier**), keeping signal variance steady at Layer 100 just like Layer 1!
-- **BatchNorm vs. LayerNorm vs. RMSNorm:**
-  - **Batch Normalization:** Normalizes across the *batch* dimension; great for CNNs, awkward for variable-length text.
-  - **LayerNorm & RMSNorm:** Normalize across *features per token independently*; **RMSNorm** skips mean subtraction for ~10–15% extra speed and is standard in Llama/Gemma.
-- **Dropout & Early Stopping:** Randomly zeroes out $p\%$ of activations during training to prevent co-adaptation; **Early Stopping** halts training the moment validation loss stops improving.
+### Normalization: BatchNorm vs. LayerNorm vs. RMSNorm
+- **Batch Normalization:** Normalizes each feature channel *across the mini-batch* ($\mu_B, \sigma_B^2$). Works well in CNNs, *but* behaves inconsistently at batch size 1, requires running averages at inference, and breaks down on variable-length sequences.
+- **Layer Normalization:** Normalizes *across all features inside a single sample/token independently*—completely unaffected by batch size or sequence length, making it ideal for Transformers.
+- **RMSNorm (Root Mean Square Norm):** Drops mean-centering and only divides by the root-mean-square magnitude $\text{RMS}(\mathbf{x}) = \sqrt{\frac{1}{d}\sum x_i^2}$ before scaling by learned $\gamma$. It trims ~10%–15% normalization overhead with matching accuracy, powering **Llama, Gemma, and Qwen**.
+
+### Regularization & Training Guards
+- **Dropout ($p$):** Randomly zeroes $p\%$ of activations during training and scales survivors by $\frac{1}{1-p}$ (inverted dropout), preventing neurons from co-adapting on brittle shortcuts. *Must be turned off via `model.eval()` at inference!*
+- **Residual (Skip) Connections ($y = F(x) + x$):** Give gradients an unobstructed identity highway ($\frac{\partial y}{\partial x} = \frac{\partial F}{\partial x} + I$) straight back to early layers—allowing 100+ layer networks to train reliably.
+- **Early Stopping & Gradient Clipping:** **Gradient Clipping** caps gradient vector norm $\|\mathbf{g}\| \le \tau$ (essential for stabilizing RNNs and LLMs against sudden loss spikes), while **Early Stopping** snapshots the checkpoint with lowest validation loss.
 
 <KeyTakeaway title="The Modern Training Recipe">
-  Almost every modern neural network pairs <strong>He/Xavier initialization</strong>, <strong>GELU/Swish activations</strong>, <strong>Residual Connections + RMSNorm/LayerNorm</strong>, and <strong>AdamW with Warmup + Cosine Decay</strong>.
+  Almost every modern deep neural network pairs <strong>He/Xavier initialization</strong>, <strong>GELU/Swish activations</strong>, <strong>Residual Connections + RMSNorm/LayerNorm</strong>, and <strong>AdamW with Linear Warmup + Cosine Decay</strong>.
 </KeyTakeaway>
 
 ---
 
-## 5. Hands-On Lab: Solve XOR With a 2-Layer Neural Network in NumPy
+## 5. Common Pitfalls & Trade-offs
 
-Run forward propagation and manual Chain-Rule backpropagation on a 2-layer MLP solving the non-linear XOR problem!
+1. **Forgetting `optimizer.zero_grad()` or `model.eval()`:** In PyTorch, gradients **accumulate** (`+=`) by default—skipping `zero_grad()` mixes previous batch gradients into the current step. Likewise, leaving Dropout or BatchNorm in `.train()` mode during evaluation injects random noise and shifts batch statistics!
+2. **Numerical Overflow in Softmax & Log-Loss:** Computing `exp(z)` directly when logit `z = 1000` produces `inf` and `NaN`. Always subtract the max logit first (`z - max(z)`) or use fused `CrossEntropyLoss` / `log_softmax` operations.
+3. **Training With Sigmoid in Deep Hidden Layers:** Because Sigmoid's maximum derivative is $0.25$ and saturates near $0$, stacking 8+ Sigmoid layers starves early layers of gradient signal. Use **ReLU, GELU, or SiLU** inside hidden layers and reserve Sigmoid for final binary probabilities.
+
+---
+
+## 6. Hands-On Lab: Solve XOR With a 2-Layer Neural Network in NumPy
+
+Run forward propagation and manual Chain-Rule backpropagation on a 2-layer MLP solving the non-linear XOR problem! Notice how a single linear model cannot separate XOR (`[0,0]->0, [0,1]->1, [1,0]->1, [1,1]->0`), whereas a 4-neuron hidden layer bends space smoothly to hit near-zero loss.
 
 <WasmPythonRepl
   client:visible
@@ -127,7 +180,7 @@ for inp, target, pred in zip(X, y, y_hat):
 
 ---
 
-## 6. Knowledge Check
+## 7. Knowledge Check
 
 <QuizCard
   client:visible
@@ -141,4 +194,60 @@ for inp, target, pred in zip(X, y, y_hat):
   ]}
   correctIndex={1}
   explanation="In standard Adam, adding L2 weight decay to the loss mixes the penalty with adaptive gradient variance scaling. AdamW applies weight decay directly to the weights after the adaptive step."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-08-q2"
+  question="Why does He (Kaiming) initialization set weight variance to 2 / n_in instead of Xavier's 1 / n_in (for fan-in) when using ReLU layers?"
+  options={[
+    "Because ReLU zeroes out roughly half of all activations (negative values), cutting signal variance in half unless weights compensate with a factor of 2",
+    "Because ReLU doubles every negative input",
+    "Because He initialization turns off backpropagation for biases",
+    "Because ReLU outputs are bounded strictly between -1 and +1"
+  ]}
+  correctIndex={0}
+  explanation="ReLU passes positive values unchanged and zeroes negative values, discarding half the variance of a zero-mean symmetric distribution. Multiplying weight variance by 2 restores unit variance forward through deep ReLU stacks."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-08-q3"
+  question="A neuron computes z = w * x + b with w = 2.0, x = 3.0, b = -1.0, followed by ReLU a = max(0, z). If upstream backpropagation sends dL/da = -0.4, what is the gradient dL/dw?"
+  options={[
+    "0.0 because b is negative",
+    "-0.4 because ReLU derivative is always 1",
+    "-1.2 because z = 5.0 > 0 gives da/dz = 1, and dz/dw = x = 3.0, so dL/dw = -0.4 * 1 * 3.0",
+    "+0.8 because dL/dw = dL/da * w"
+  ]}
+  correctIndex={2}
+  explanation="First compute forward: z = (2.0 * 3.0) - 1.0 = 5.0 > 0, so ReLU is active with local derivative da/dz = 1.0. Then by Chain Rule, dL/dz = -0.4 * 1.0 = -0.4, and dL/dw = dL/dz * (dz/dw) = -0.4 * x = -0.4 * 3.0 = -1.2."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-08-q4"
+  question="Why do modern LLMs (such as Llama and Gemma) prefer RMSNorm / LayerNorm over Batch Normalization?"
+  options={[
+    "BatchNorm only works with Sigmoid activations",
+    "RMSNorm/LayerNorm normalize across features independently per token without depending on mini-batch statistics, handling variable sequence lengths and small batches cleanly (and RMSNorm skips mean subtraction for extra speed)",
+    "LayerNorm forces every weight matrix to be diagonal",
+    "BatchNorm requires O(N^3) matrix inversion on every step"
+  ]}
+  correctIndex={1}
+  explanation="BatchNorm averages across the batch dimension, which breaks down with small micro-batches, variable-length sequences, and train/eval discrepancies. LayerNorm and RMSNorm operate per-token across hidden features, with RMSNorm saving compute by skipping mean subtraction."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-08-q5"
+  question="Your Transformer training loss drops smoothly during epoch 1, then suddenly spikes to NaN right as the learning rate peaks, even though your dataset has no corrupt labels. Which two fixes directly address this?"
+  options={[
+    "Remove all residual connections and switch from AdamW to pure SGD with lr=1.0",
+    "Replace GELU with Sigmoid in every hidden layer",
+    "Increase Dropout to 0.95 and remove learning rate warmup",
+    "Add linear learning-rate warmup at the start of training and apply gradient norm clipping (e.g., max_norm = 1.0)"
+  ]}
+  correctIndex={3}
+  explanation="Early training with randomly initialized weights and unclipped gradients can produce massive gradient spikes that overflow FP16/BF16 into NaN. Linear LR warmup ramps step size gently while weights stabilize, and gradient norm clipping caps sudden exploding steps."
 />

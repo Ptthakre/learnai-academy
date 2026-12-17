@@ -20,47 +20,123 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. What Is Artificial Intelligence? (Four Definitions & The Turing Test)
 
-Before writing a single line of code, computer scientists have long debated what "intelligence" in a machine actually means. In classic AI textbooks (Russell & Norvig), definitions of AI fall into **four distinct quadrants** along two axes—*Thought vs. Behavior* and *Human Fidelity vs. Rationality*:
+Before writing a single line of code, computer scientists have long debated what "intelligence" in a machine actually means. In classic AI textbooks (Russell & Norvig), definitions of AI fall into **four distinct quadrants** along two axes—*Thought vs. Behavior* (internal reasoning vs. observable actions) and *Human Fidelity vs. Ideal Rationality* (imitating people vs. making optimal decisions):
 
-| Dimension | Human-Like | Ideal Rationality |
+| Dimension | Human-Like Fidelity | Ideal Rationality |
 | :--- | :--- | :--- |
-| **Thinking (Internal Process)** | **Thinking Humanly:** Cognitive modeling—simulating how human neurons and minds reason. | **Thinking Rationally:** "Laws of thought"—formal logic and syllogisms that derive guaranteed true conclusions. |
-| **Acting (External Behavior)** | **Acting Humanly:** Behaving indistinguishably from a person in conversation or tasks. | **Acting Rationally:** **Rational Agents**—taking whatever action maximizes expected goal achievement given observations. |
+| **Thinking (Internal Process)** | **Thinking Humanly:** Cognitive modeling—simulating how biological neurons, memory, and human minds actually reason (e.g., cognitive architectures like ACT-R). | **Thinking Rationally:** "Laws of thought"—formal logic, syllogisms, and SAT solvers that derive guaranteed true conclusions from axioms. |
+| **Acting (External Behavior)** | **Acting Humanly:** Behaving indistinguishably from a person in conversation or tasks (e.g., passing the Turing Test). | **Acting Rationally:** **Rational Agents**—perceiving an environment and taking whatever action maximizes expected goal achievement. |
 
-### The Turing Test (1950)
-Alan Turing proposed a practical test for *Acting Humanly*: the **Imitation Game**. A human judge chats via text with both a hidden human and a hidden machine. If the judge cannot reliably tell which one is the machine, the system passes the Turing Test. Notice that modern systems optimize mostly for **Acting Rationally** (solving real goals accurately) rather than pretending to be human.
+### Intuitive Mental Model: Aviation vs. Ornithology
+Why does modern AI engineering focus overwhelmingly on **Acting Rationally** rather than **Acting Humanly**? Consider how humans solved flight. Early inventors tried building mechanical birds with flapping wings (*imitating nature*). Modern aviation succeeded by studying **aerodynamics** (*optimizing the goal of lift and thrust*), producing jets that fly faster and higher than any bird without looking like one.
+
+Similarly, a medical diagnostic system or autonomous warehouse robot does not need human hesitations, typing speed, or emotional biases—it needs to act **rationally** to maximize accuracy and safety under uncertainty.
+
+### The Turing Test (1950) & Its Limits
+Alan Turing proposed a practical benchmark for *Acting Humanly*: the **Imitation Game**. A human judge chats via text with both a hidden human and a hidden machine. If the judge cannot reliably tell which one is the machine, the system passes the Turing Test.
+
+While historically foundational, the Turing Test has two major engineering blind spots:
+1. **Deception over capability:** A chatbot can appear human by making typos, cracking jokes, or deflecting hard questions ("I don't know, ask someone else!")—none of which makes it useful for solving real problems.
+2. **Behavior vs. understanding:** As philosopher John Searle argued in the **Chinese Room** thought experiment, manipulating symbols convincingly from the outside does not automatically imply conscious internal comprehension.
 
 ---
 
 ## 2. The Exact AI Hierarchy & Data Science Overlap
 
-Terms like "AI", "Machine Learning", and "Data Science" are frequently mixed up. Here is how they fit together:
+Terms like "AI", "Machine Learning", and "Data Science" are frequently used interchangeably in business meetings, yet they occupy distinct layers in the technical stack:
 
-1. **Artificial Intelligence (AI):** The widest umbrella—any system designed to perceive, reason, learn, or act intelligently (including rule-based search engines and logic solvers).
-2. **Machine Learning (ML):** A subset of AI where algorithms learn patterns and decision boundaries from **data** instead of explicit human rules.
+```text
++-----------------------------------------------------------------------+
+| Artificial Intelligence (AI)                                          |
+|   Rule-based engines, A* search, planners, logic solvers, AND...      |
+|   +---------------------------------------------------------------+   |
+|   | Machine Learning (ML)                                         |   |
+|   |   Linear/Logistic Regression, Trees, SVMs, Clustering, AND... |   |
+|   |   +-------------------------------------------------------+   |   |
+|   |   | Neural Networks (NN)                                  |   |   |
+|   |   |   Shallow MLPs, Perceptrons, AND...                   |   |   |
+|   |   |   +-----------------------------------------------+   |   |   |
+|   |   |   | Deep Learning (DL)                            |   |   |   |
+|   |   |   |   CNNs, RNNs, Transformers, AND...            |   |   |   |
+|   |   |   |   +---------------------------------------+   |   |   |   |
+|   |   |   |   | Generative AI (GenAI)                 |   |   |   |   |
+|   |   |   |   |   LLMs, Diffusion, VAEs, Audio/Video  |   |   |   |   |
+|   |   |   |   +---------------------------------------+   |   |   |   |
+|   |   |   +-----------------------------------------------+   |   |   |
+|   |   +-------------------------------------------------------+   |   |
+|   +---------------------------------------------------------------+   |
++-----------------------------------------------------------------------+
+
+Data Science (DS) <---> Intersects ML/AI, PLUS SQL, A/B Testing, BI, Causal Inference
+```
+
+Let's unpack each layer precisely:
+
+1. **Artificial Intelligence (AI):** The widest umbrella—any system designed to perceive, reason, learn, or act intelligently (including deterministic game-tree search and rule-based planners that do *not* learn from data).
+2. **Machine Learning (ML):** A subset of AI where algorithms learn patterns and decision boundaries directly from **data** instead of explicit human rules.
 3. **Neural Networks (NN):** A family of ML algorithms inspired by interconnected biological neurons that compute weighted sums and non-linear activations.
-4. **Deep Learning (DL):** Neural networks stacked with **many hidden layers**, enabling machines to automatically learn hierarchical features from raw pixels, waveforms, and text.
-5. **Generative AI (GenAI):** Deep learning systems trained to **synthesize brand-new content** (text, code, images, audio, video) rather than just predicting labels.
-6. **Data Science (DS):** An interdisciplinary field spanning statistics, data cleaning, SQL/analytics, visualization, business insights, *and* applied ML. Data Science overlaps heavily with ML, yet also includes non-AI analytics like A/B dashboards and causal inference.
+4. **Deep Learning (DL):** Neural networks stacked with **many hidden layers**, enabling machines to automatically learn hierarchical features—from edges → shapes → objects in vision, or characters → syntax → semantics in text.
+5. **Generative AI (GenAI):** Deep learning systems trained to **synthesize brand-new content** (text, code, images, audio, video) rather than just predicting a class label or number.
+6. **Data Science (DS):** An interdisciplinary field spanning statistics, data cleaning, SQL/analytics, visualization, business insights, *and* applied ML. Data Science overlaps heavily with ML, yet also includes non-AI analytics like executive dashboards, cohort analysis, and causal A/B testing.
+
+### Worked Example: One Business Problem, Four Different Layers
+Imagine you work at a subscription streaming company and want to reduce customer cancellations:
+- **Data Science (Non-ML):** Run a SQL cohort query and A/B test to prove that users who fail onboarding in Day 1 churn at 3&times; the normal rate.
+- **Classical ML:** Train a Gradient Boosted Tree (XGBoost) on usage metrics (`watch_hours`, `support_tickets`) to output a churn probability score $P(\text{churn}) \in [0, 1]$.
+- **Deep Learning:** Train a sequential Transformer on raw clickstream event logs without manual feature engineering.
+- **Generative AI:** Use an LLM to draft personalized win-back emails tailored to each customer's favorite genres.
+
+| Layer | Primary Mechanism | Typical Data Need | Interpretability | Best-Fit Tasks |
+| :--- | :--- | :--- | :--- | :--- |
+| **Classical Symbolic AI** | Explicit logic & search | Minimal (human rules) | Very High | Routing, scheduling, tax compliance |
+| **Classical ML** | Statistical optimization | Medium (1K–1M tabular rows) | Medium–High | Fraud scoring, churn, demand forecasting |
+| **Deep Learning** | Multi-layer representations | Large (100K–billions) | Low ("black box") | Vision, speech, protein folding |
+| **Generative AI** | Probability over tokens/pixels | Massive pretraining corpora | Low–Medium | Text/code synthesis, summarization, image gen |
+| **Data Science** | Stats, SQL, visualization + ML | Any structured/event data | Very High | Experimentation, KPI diagnostics, forecasting |
 
 ---
 
 ## 3. Symbolic AI (GOFAI) vs. Connectionism
 
-Throughout history, AI split into two competing philosophies:
+Throughout history, AI split into two competing philosophies over how knowledge should be represented inside a machine:
 
 ### Symbolic AI / Good Old-Fashioned AI (GOFAI)
+- **Analogy:** Like a meticulous **tax attorney** consulting a written book of statutes—every decision traces back to an explicit clause.
 - **Core Idea:** Intelligence is **symbol manipulation** using explicit human-authored rules and formal logic (`IF fever AND cough THEN flu`).
-- **Tools:** Expert Systems, Knowledge Graphs (structured `Entity -> Relation -> Entity` triples), and Logic Programming (Prolog).
-- **Strengths:** 100% explainable, auditable, exact on formal rules (e.g., tax law, routing).
-- **Weakness:** Brittle in the messy real world—you cannot write hand-coded rules to recognize every cat photo or accent.
+- **Tools:** Expert Systems, Knowledge Graphs (structured `Entity -> Relation -> Entity` triples), SAT/SMT solvers, and Logic Programming (Prolog).
+- **Strengths:** 100% explainable, auditable, exact on formal rules, and requires zero training data if experts already know the rules.
+- **Weakness:** Brittle in the messy real world—you cannot write hand-coded pixel rules to recognize every cat photo, regional accent, or sarcastic email.
 
 ### Connectionism (Neural Approaches)
-- **Core Idea:** Intelligence emerges from **millions or billions of simple weighted connections** adjusted automatically through experience (data).
-- **Strengths:** Thrives on unstructured images, speech, and natural language; generalizes across fuzzy edge cases.
-- **Weakness:** "Black box" weights are harder to interpret, require huge datasets and compute, and can hallucinate without grounding.
+- **Analogy:** Like a **toddler learning to recognize dogs** after seeing hundreds of dogs at the park—nobody writes a formal definition of "dog", yet the brain's synaptic weights adapt until recognition becomes effortless.
+- **Core Idea:** Intelligence emerges from **millions or billions of simple weighted connections** adjusted automatically through experience (data and gradient descent).
+- **Strengths:** Thrives on unstructured images, speech, and natural language; generalizes smoothly across noisy, fuzzy edge cases.
+- **Weakness:** "Black box" weights are harder to audit, require large datasets and compute, and can confidently hallucinate when pushed outside their training distribution.
 
-> **Modern Convergence:** Today's frontier AI (like Neuro-Symbolic systems and GraphRAG) increasingly combines **Connectionist neural models** with **Symbolic tools** like Knowledge Graphs, code interpreters, and formal verifiers!
+### Worked Step-by-Step Comparison: Filtering Spam
+Suppose we want to detect spam emails using two simple signals: `urgent_words` ($x_1$) and `known_sender` ($x_2 \in \{0, 1\}$).
+
+- **Symbolic Rule:**
+  `IF urgent_words >= 2 THEN SPAM ELSE SAFE`
+  - Input A: `"URGENT!! Claim prize NOW"` ($x_1 = 3, x_2 = 0$) → **SPAM** (correct).
+  - Input B: `"Urgent urgent: Mom's flight itinerary"` ($x_1 = 2, x_2 = 1$) → **SPAM** (false positive! The rule ignores sender trust unless a human manually adds an exception, then another exception, forever).
+
+- **Connectionist Linear Neuron:**
+  Instead of rigid thresholds, the model learns continuous weights $w_1 = +1.5$, $w_2 = -4.0$, bias $b = -1.0$:
+  $$\text{score} = 1.5 \cdot x_1 - 4.0 \cdot x_2 - 1.0$$
+  - Input A ($x_1=3, x_2=0$): $\text{score} = 1.5(3) - 4.0(0) - 1.0 = +3.5 > 0 \rightarrow$ **SPAM**.
+  - Input B ($x_1=2, x_2=1$): $\text{score} = 1.5(2) - 4.0(1) - 1.0 = -2.0 < 0 \rightarrow$ **SAFE**.
+  Notice how weighted evidence naturally balances competing signals without brittle `if/else` patches.
+
+| Dimension | Symbolic AI (GOFAI) | Connectionism (Neural Networks) |
+| :--- | :--- | :--- |
+| **Knowledge Storage** | Explicit rules &amp; symbols (`IF/THEN`, graphs) | Distributed floating-point weights ($W$) |
+| **How It Improves** | Human engineers write/edit rules | Optimization (gradient descent on data) |
+| **Noise &amp; Ambiguity** | Fails when inputs violate rigid syntax | Robust to typos, lighting, accents |
+| **Auditability** | Full step-by-step logical proof trace | Requires probing / attention / SHAP tools |
+| **Failure Mode** | Silent edge-case gaps &amp; rule conflicts | Confident hallucinations &amp; adversarial flaws |
+
+> **Modern Convergence (Neuro-Symbolic AI):** Today's frontier AI increasingly marries **Connectionist neural models** (fast pattern intuition, analogous to Daniel Kahneman's *System 1*) with **Symbolic tools** (slow, exact verification, analogous to *System 2*)—such as LLMs paired with Knowledge Graphs (GraphRAG), Python/SQL interpreters, or formal math proof assistants like Lean!
 
 ---
 
@@ -68,20 +144,36 @@ Throughout history, AI split into two competing philosophies:
 
 AI did not appear overnight—it rose and crashed twice before modern GPUs and internet-scale data unlocked today's boom:
 
-1. **1956 — The Dartmouth Workshop:** John McCarthy, Marvin Minsky, Claude Shannon, and Nathaniel Rochester coined the term *"Artificial Intelligence"* and predicted human-level AI within a generation.
-2. **1958 — Early Perceptrons:** Frank Rosenblatt built the Perceptron, sparking huge excitement—until Minsky & Papert (1969) proved single-layer perceptrons could not solve simple non-linear problems like XOR.
-3. **1974–1980 — First AI Winter:** Overhyped promises collided with tiny computers (kilobytes of RAM) and combinatorial explosion in search problems. Funding dried up.
-4. **1980s Boom & 1987–1993 — Second AI Winter:** Corporate **Expert Systems** surged, then collapsed because maintaining thousands of brittle `if/else` rules became prohibitively expensive and specialized Lisp hardware lost to cheap desktop PCs.
-5. **2012 — The ImageNet Breakthrough (AlexNet):** Deep convolutional neural networks trained on **NVIDIA GPUs** crushed computer vision error rates on ImageNet, igniting the Deep Learning era.
-6. **2017–Present — The Transformer & LLM Era:** Google's *"Attention Is All You Need"* (2017) enabled parallel scaling across trillions of tokens—leading to GPT, Gemini, Claude, Diffusion models, and reasoning agents.
+1. **1956 — The Dartmouth Workshop:** John McCarthy, Marvin Minsky, Claude Shannon, and Nathaniel Rochester coined the term *"Artificial Intelligence"* and optimistically predicted human-level AI within a single generation.
+2. **1958–1969 — Early Perceptrons & The XOR Roadblock:** Frank Rosenblatt built the hardware **Perceptron**, sparking intense excitement—until Marvin Minsky &amp; Seymour Papert (1969) proved mathematically that a *single-layer* perceptron can only draw a single straight line, making it impossible to solve non-linear patterns like **XOR**:
+   - Class 0: $(0,0)$ and $(1,1)$
+   - Class 1: $(0,1)$ and $(1,0)$
+   No single straight line on a 2D plane can separate opposite corners! (Solving XOR required *multi-layer* networks, which lacked an efficient training recipe until backpropagation popularized in 1986).
+3. **1974–1980 — First AI Winter:** Overhyped machine-translation and general problem-solver promises collided with tiny computers (kilobytes of RAM) and **combinatorial explosion**—checking all possible moves in realistic problems grows exponentially as $b^d$, exhausting memory almost instantly. Funding dried up.
+4. **1980s Boom & 1987–1993 — Second AI Winter:** Corporate **Expert Systems** (like XCON at DEC) surged to thousands of hand-crafted rules, then collapsed because maintaining contradicting `if/else` rules became prohibitively expensive and specialized Lisp hardware lost to cheap desktop PCs.
+5. **1997–2011 — Statistical ML & Moravec's Paradox:** Researchers observed **Moravec's Paradox**: tasks hard for humans (chess, calculus) are easy for computers, while tasks effortless for a 2-year-old (walking across gravel, recognizing a mug in dim light) require immense sensory computation. Statistical ML (SVMs, Random Forests) quietly thrived in search, spam, and finance.
+6. **2012 — The ImageNet Breakthrough (AlexNet):** Deep convolutional neural networks trained on **NVIDIA GPUs** crushed computer vision error rates on 1.2 million labeled ImageNet photos, igniting the Deep Learning era.
+7. **2017–Present — The Transformer & LLM Era:** Google's *"Attention Is All You Need"* (2017) replaced slow sequential recurrence with parallelizable self-attention across trillions of tokens—leading to GPT, Gemini, Claude, Diffusion models, and tool-using reasoning agents.
 
 <KeyTakeaway title="Why Modern AI Succeeded Where Early AI Froze">
-  Early AI lacked three ingredients that converged after 2012: <strong>internet-scale datasets</strong>, <strong>parallel GPU/TPU compute</strong>, and <strong>scalable architectures</strong> (Backpropagation + Transformers).
+  Early AI lacked three ingredients that converged after 2012: <strong>internet-scale datasets</strong>, <strong>parallel GPU/TPU compute</strong>, and <strong>scalable architectures</strong> (Backpropagation + ReLU + Transformers).
 </KeyTakeaway>
 
 ---
 
-## 5. Hands-On Lab: Symbolic Rules vs. Learned Classifier in Python
+## 5. Common Pitfalls & Engineering Intuition
+
+- **Pitfall 1 — The "GenAI Hammer" Fallacy:** Do not deploy a 70B-parameter LLM to validate zip codes, compute tax brackets, or classify 5 simple categories when a 10-line deterministic rule or lightweight logistic regression runs in `< 1 ms` at 1/10,000th the cost with zero hallucination risk.
+- **Pitfall 2 — Mistaking Fluency for Reasoning:** A system that generates eloquent prose (*Acting Humanly*) can still fail basic arithmetic or invent citations unless grounded with external tools or symbolic verification (*Acting Rationally*).
+- **Pitfall 3 — Treating Symbolic and Neural as Enemies:** Pure GOFAI is brittle; pure Neural models hallucinate. Production AI systems routinely wrap neural models inside deterministic guardrails, schemas, databases, and code execution sandboxes.
+
+<KeyTakeaway title="Engineering Rule of Thumb">
+  Always match the paradigm to the problem structure: use <strong>Symbolic logic</strong> when rules are exact and enumerable, <strong>Classical ML</strong> for structured tables, <strong>Deep Learning</strong> for raw perception, and <strong>Neuro-Symbolic hybrids</strong> when you need both fluency and strict reliability.
+</KeyTakeaway>
+
+---
+
+## 6. Hands-On Lab: Symbolic Rules vs. Learned Classifier in Python
 
 Compare a brittle **Symbolic GOFAI Rule** against a **Data-Driven Learned Classifier** that automatically finds the best decision threshold from labeled training emails.
 
@@ -119,7 +211,7 @@ for subject, count in unseen:
 
 ---
 
-## 6. Knowledge Check
+## 7. Knowledge Check
 
 <QuizCard
   client:visible
@@ -133,4 +225,60 @@ for subject, count in unseen:
   ]}
   correctIndex={1}
   explanation="Symbolic expert systems required humans to manually encode and maintain every edge case. As rule bases grew, contradictions multiplied and systems broke whenever inputs deviated from rigid expectations."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-01-q2"
+  question="In Russell & Norvig's 4-quadrant taxonomy, why do modern production AI engineers emphasize 'Acting Rationally' over 'Acting Humanly' (the Turing Test)?"
+  options={[
+    "Rational agents optimize measurable goal achievement and accuracy rather than imitating human quirks, delays, or conversational deception",
+    "Acting Humanly is mathematically impossible in Python",
+    "Rational agents require zero training data or compute",
+    "The Turing Test only applies to image classification models"
+  ]}
+  correctIndex={0}
+  explanation="Just as airplanes achieve flight via aerodynamics rather than flapping wings like birds, modern AI systems prioritize taking optimal actions toward a defined objective rather than pretending to be human."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-01-q3"
+  question="What mathematical limitation proved by Minsky & Papert (1969) halted early single-layer Perceptron research?"
+  options={[
+    "Single-layer Perceptrons could not run on 64-bit CPUs",
+    "Single-layer Perceptrons always overfit when given more than 100 examples",
+    "Single-layer Perceptrons can only learn linear decision boundaries and therefore cannot solve non-linearly separable problems like XOR",
+    "Single-layer Perceptrons required millions of GPU hours per epoch"
+  ]}
+  correctIndex={2}
+  explanation="A single-layer Perceptron computes a single hyperplane. Because XOR outputs (0,1)/(1,0) vs. (0,0)/(1,1) sit on opposite diagonals of a square, no single straight line can separate them—requiring hidden layers."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-01-q4"
+  question="Which team activity sits squarely inside Data Science yet does NOT necessarily involve Machine Learning or Deep Learning?"
+  options={[
+    "Training a Vision Transformer to segment MRI scans",
+    "Fine-tuning an LLM with LoRA for customer support chat",
+    "Building a Deep Reinforcement Learning agent for warehouse robots",
+    "Running SQL cohort queries and an A/B hypothesis test to diagnose why checkout conversion dropped"
+  ]}
+  correctIndex={3}
+  explanation="Data Science encompasses statistics, SQL analytics, experimentation (A/B testing), and business diagnostics in addition to ML—whereas training neural networks and RL agents sits inside ML/DL."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-01-q5"
+  question="Why are modern Neuro-Symbolic architectures (such as an LLM paired with a Knowledge Graph and code verifier) gaining rapid adoption in enterprise AI?"
+  options={[
+    "They combine the flexible unstructured understanding of Connectionism with the exact auditability and deterministic verification of Symbolic tools",
+    "They eliminate the need for any neural network weights or GPUs",
+    "They guarantee 100% consciousness under the Chinese Room argument",
+    "They replace SQL databases with single-layer Perceptrons"
+  ]}
+  correctIndex={0}
+  explanation="Connectionist models excel at messy language and perception but can hallucinate; pairing them with symbolic knowledge graphs, schemas, and code/logic verifiers grounds outputs in verifiable facts."
 />

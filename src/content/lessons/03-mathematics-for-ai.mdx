@@ -20,70 +20,114 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. Linear Algebra: The Language of Data & Weights
 
-In AI, every piece of information—pixels, word embeddings, neural weights—is represented as arrays of numbers:
+In AI, every piece of information—pixels, word embeddings, attention scores, neural weights—is represented as arrays of numbers:
 
 - **Scalar ($s \in \mathbb{R}$):** A single number (e.g., learning rate `0.001`).
-- **Vector ($\mathbf{v} \in \mathbb{R}^n$):** A 1D array representing a point or direction in space.
-- **Matrix ($A \in \mathbb{R}^{m \times n}$):** A 2D grid transforming vectors from $\mathbb{R}^n$ to $\mathbb{R}^m$.
-- **Tensor:** An $N$-dimensional generalization (e.g., a batch of RGB images has shape `(batch, height, width, 3)`).
+- **Vector ($\mathbf{v} \in \mathbb{R}^n$):** A 1D array representing a point or direction in $n$-dimensional feature space.
+- **Matrix ($A \in \mathbb{R}^{m \times n}$):** A 2D grid transforming vectors from $\mathbb{R}^n$ into $\mathbb{R}^m$ via rotation, scaling, or projection.
+- **Tensor:** An $N$-dimensional generalization (e.g., a batch of RGB images has shape `(batch, height, width, 3)`, and an LLM activation batch has shape `(batch, seq_len, d_model)`).
 
-### Core Operations & Properties
-- **Dot Product ($\mathbf{a} \cdot \mathbf{b} = \sum_i a_i b_i = \|\mathbf{a}\|\|\mathbf{b}\|\cos\theta$):** Measures alignment between two vectors. If $\mathbf{a} \cdot \mathbf{b} = 0$, they are **orthogonal** (perpendicular / independent directions).
-- **Matrix Multiplication ($C = AB$):** Composes linear transformations—every Transformer and MLP layer is built on $XW$.
-- **Transpose ($A^T$):** Flips rows and columns.
-- **Determinant ($\det(A)$) & Inverse ($A^{-1}$):** The determinant measures how much a square matrix stretches or squashes volume; if $\det(A) \neq 0$, an inverse $A^{-1}$ exists such that $AA^{-1} = I$.
-- **Vector Spaces & Basis:** A collection of vectors closed under addition and scaling; the **rank** is the number of truly independent dimensions.
+### Core Operations & Worked Numerical Intuition
+- **Dot Product & Cosine Similarity:**
+  $$\mathbf{a} \cdot \mathbf{b} = \sum_i a_i b_i = \|\mathbf{a}\|\|\mathbf{b}\|\cos\theta$$
+  Measures alignment between two vectors.
+  - **Worked Example:** Let $\mathbf{a} = [3, 4]$ ($\|\mathbf{a}\| = 5$) and $\mathbf{b} = [4, -3]$ ($\|\mathbf{b}\| = 5$).
+    Their dot product is $3(4) + 4(-3) = 0 \implies \cos\theta = 0 \implies \theta = 90^\circ$: they are **orthogonal** (completely independent directions).
+    Now compare $\mathbf{c} = [6, 8]$ ($\|\mathbf{c}\| = 10$): $\mathbf{a}\cdot\mathbf{c} = 18 + 32 = 50$, so $\cos\theta = \frac{50}{5 \times 10} = 1.0$. Even though $\mathbf{c}$ is twice as long, **cosine similarity** recognizes they point in the exact same semantic direction—which is why vector databases (RAG) search embeddings by cosine similarity!
+- **Matrix Multiplication ($C = AB$):**
+  To multiply $A \in \mathbb{R}^{m \times k}$ by $B \in \mathbb{R}^{k \times n}$, the inner dimensions $k$ must match, yielding shape $(m \times n)$. Every Transformer MLP and attention projection is built on $Y = XW$ (e.g., `(32, 768) @ (768, 3072) -> (32, 3072)`).
+- **Transpose ($A^T$):** Flips rows and columns ($(AB)^T = B^T A^T$—a rule used constantly when deriving backpropagation shapes!).
+- **Determinant ($\det(A)$) & Inverse ($A^{-1}$):** The determinant measures how much a square matrix stretches or squashes volume; if $\det(A) \neq 0$, an inverse $A^{-1}$ exists such that $AA^{-1} = I$. If $\det(A) = 0$, the matrix collapses at least one dimension flat (**singular**) and loses information irreversibly.
+- **Vector Spaces, Basis & Rank:** The **rank** of a matrix is the number of truly linearly independent rows/columns—its effective information dimension.
 
 ### Eigenvalues, Eigenvectors & Singular Value Decomposition (SVD)
-- **Eigenvectors & Eigenvalues ($A\mathbf{v} = \lambda \mathbf{v}$):** Special directions $\mathbf{v}$ that a square matrix $A$ only stretches by scalar $\lambda$ without rotating. Crucial for **PCA**, spectral clustering, and analyzing gradient stability!
-- **SVD ($A = U \Sigma V^T$):** Works on *any* rectangular matrix $A$, factoring it into orthogonal rotations ($U, V^T$) and non-negative singular values ($\Sigma$). Powers **LoRA low-rank matrix intuition**, recommender systems, and data compression.
+- **Eigenvectors & Eigenvalues ($A\mathbf{v} = \lambda \mathbf{v}$):** Special directions $\mathbf{v}$ that a square transformation matrix $A$ only stretches by scalar $\lambda$ without rotating off its line. Crucial for **PCA** (finding directions of maximum variance), spectral clustering, and analyzing whether repeated matrix multiplications cause gradients to explode ($|\lambda| > 1$) or vanish ($|\lambda| < 1$).
+- **SVD ($A = U \Sigma V^T$):** Works on *any* rectangular matrix $A \in \mathbb{R}^{m \times n}$! Geometrically, every linear transformation decomposes into **Rotate ($V^T$) → Stretch along orthogonal axes ($\Sigma$) → Rotate ($U$)**.
+  - **LoRA & Low-Rank Compression Intuition:** If a huge $4096 \times 4096$ weight update matrix ($16.7\text{M}$ params) mostly lives in a low-rank subspace of rank $r = 16$, factoring $\Delta W \approx B A$ with $(4096 \times 16)$ and $(16 \times 4096)$ drops parameters from **16.7 million down to 131,072** (over 128&times; smaller)!
 
 ---
 
 ## 2. Calculus & Optimization: How Models Learn
 
-- **Derivative & Partial Derivative ($\frac{\partial f}{\partial w_i}$):** Measures how fast output $f$ changes when nudging one variable $w_i$ while holding others fixed.
-- **Gradient ($\nabla f$):** The vector of all partial derivatives pointing in the direction of **steepest ascent**; moving along $-\nabla f$ minimizes loss.
+**Mental Model:** Training a neural network is like **hiking down a foggy mountain at night**: you cannot see the whole valley, so you feel the slope under your boots (the **gradient**) and take a cautious step downhill (controlled by the **learning rate** $\eta$).
+
+- **Derivative & Partial Derivative ($\frac{\partial f}{\partial w_i}$):** Measures how fast output $f$ changes when nudging one parameter $w_i$ while holding all others fixed.
+- **Gradient ($\nabla f$):** The vector of all partial derivatives pointing in the direction of **steepest ascent**; moving in the opposite direction $-\nabla f$ minimizes loss:
+  $$w_{\text{new}} = w_{\text{old}} - \eta \nabla_w \mathcal{L}(w)$$
 - **Chain Rule:** Computes derivatives of composed functions ($\frac{dz}{dx} = \frac{dz}{dy}\frac{dy}{dx}$)—the exact engine of **Backpropagation**.
-- **Jacobian Matrix ($J$):** Matrix of all first-order partial derivatives for vector-valued functions $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$.
-- **Hessian Matrix ($H$):** Square matrix of all *second-order* partial derivatives ($\frac{\partial^2 f}{\partial x_i \partial x_j}$), describing local **curvature** (used in Newton's method and saddle-point analysis).
+
+### Worked Step-by-Step Example: 1 Step of Backprop & Gradient Descent
+Suppose a tiny 1-weight model predicts $\hat{y} = w x$ with squared error loss $L = (\hat{y} - y)^2$.
+Given input $x = 2$, true target $y = 10$, initial weight $w = 3$, and learning rate $\eta = 0.1$:
+1. **Forward Pass:** $\hat{y} = 3 \times 2 = 6$. Error $e = \hat{y} - y = 6 - 10 = -4$. Loss $L = (-4)^2 = 16$.
+2. **Backward Pass (Chain Rule):**
+   $$\frac{dL}{dw} = \frac{dL}{de} \cdot \frac{de}{d\hat{y}} \cdot \frac{d\hat{y}}{dw} = (2e) \cdot (1) \cdot (x) = 2(-4)(2) = -16$$
+   Because the gradient is negative ($-16$), increasing $w$ decreases the loss.
+3. **Weight Update:**
+   $$w_{\text{new}} = 3 - 0.1(-16) = 3 + 1.6 = 4.6$$
+4. **Verify Improvement:** New prediction $\hat{y} = 4.6 \times 2 = 9.2$, new loss $L = (9.2 - 10)^2 = 0.64$ (down from $16.0$ in a single step!).
+
+### Higher-Order Calculus & Optimization Landscapes
+- **Jacobian Matrix ($J$):** Matrix of all first-order partial derivatives ($J_{ij} = \frac{\partial f_i}{\partial x_j}$) for vector-valued functions $\mathbf{f}: \mathbb{R}^n \to \mathbb{R}^m$.
+- **Hessian Matrix ($H$):** Square $n \times n$ matrix of all *second-order* partial derivatives ($H_{ij} = \frac{\partial^2 f}{\partial x_i \partial x_j}$), describing local **curvature**.
+  - *Why don't LLMs use exact Newton's Method ($w - H^{-1}\nabla f$)?* Storing an $n \times n$ Hessian for a $70\text{B}$-parameter model would require $(7\times 10^{10})^2$ entries—more memory than exists on Earth! Optimizers like **Adam** approximate curvature cheaply using only a diagonal running average of squared gradients.
 - **Taylor Series:** Approximates smooth functions locally via derivatives: $f(x + \Delta) \approx f(x) + \nabla f(x)^T \Delta + \frac{1}{2}\Delta^T H \Delta$.
-- **Convex vs. Non-Convex Optimization:** Convex loss bowls (Linear/Logistic Regression, SVMs) have a **single global minimum**; deep neural networks have rugged **non-convex** landscapes filled with saddle points and local minima.
-- **Lagrange Multipliers:** Solves constrained optimization ($\min f(x)$ subject to $g(x) = 0$) by converting constraints into $\mathcal{L}(x, \lambda) = f(x) + \lambda g(x)$ (central to SVMs and RL trust-region bounds).
+- **Convex vs. Non-Convex Optimization:** Convex loss bowls (Linear/Logistic Regression, SVMs) have a **single global minimum**; deep neural networks have rugged **non-convex** landscapes dominated in high dimensions by **saddle points** (flat in gradient $\nabla f = 0$, curving up in some axes and down in others—like the center of a Pringles chip).
+- **Lagrange Multipliers:** Solves constrained optimization ($\min f(x)$ subject to $g(x) = 0$) by turning constraints into penalties $\mathcal{L}(x, \lambda) = f(x) + \lambda g(x)$ (central to SVM maximum-margin derivations and RL trust-region bounds).
 
 ---
 
 ## 3. Probability Theory: Reasoning Under Uncertainty
 
 - **Sample Space & Conditional Probability:** $P(A \mid B) = \frac{P(A \cap B)}{P(B)}$ measures the probability of $A$ given $B$ occurred.
-- **Bayes’ Theorem:** Updates prior beliefs with new evidence:
+- **Bayes’ Theorem:** Updates prior beliefs $P(H)$ with new evidence $E$:
   $$P(H \mid E) = \frac{P(E \mid H) \, P(H)}{P(E)}$$
-- **Essential Probability Distributions:**
-  - **Bernoulli:** Single coin flip ($p \in [0,1]$) — binary classification outputs.
-  - **Binomial:** Number of successes in $n$ independent Bernoulli trials.
-  - **Uniform:** Equal probability across interval $[a, b]$ — random weight initialization.
-  - **Gaussian (Normal) $\mathcal{N}(\mu, \sigma^2)$:** Bell curve parameterized by mean $\mu$ and variance $\sigma^2$ — noise, diffusion latents, feature normalization.
-  - **Poisson:** Count of rare events arriving in fixed time/space.
-  - **Exponential:** Time waiting between Poisson events.
-- **Expectation ($\mathbb{E}[X]$), Variance ($\text{Var}(X)$) & Covariance ($\text{Cov}(X, Y)$):** Measure average outcome, spread, and joint linear co-movement between variables.
-- **Central Limit Theorem (CLT):** The average of many independent random samples approaches a **Gaussian distribution** regardless of the original data's shape—justifying confidence intervals and mini-batch gradient estimates!
+
+### Worked Step-by-Step Example: The Base Rate Fallacy
+Suppose a rare defect affects **$1\%$** of manufactured chips ($P(D)=0.01$). A sensor test detects true defects **$95\%$** of the time ($P(+ \mid D)=0.95$) and triggers a false alarm on **$5\%$** of healthy chips ($P(+ \mid \neg D)=0.05$). If a chip tests positive, what is $P(D \mid +)$?
+1. Total probability of a positive test:
+   $$P(+) = P(+ \mid D)P(D) + P(+ \mid \neg D)P(\neg D) = (0.95)(0.01) + (0.05)(0.99) = 0.0095 + 0.0495 = 0.0590$$
+2. Apply Bayes' Theorem:
+   $$P(D \mid +) = \frac{0.0095}{0.0590} \approx \mathbf{16.1\%}$$
+Even with a "95% accurate" test, more than **5 out of 6** positive flags are false alarms because the prior prevalence ($1\%$) is so low! Ignoring $P(H)$ is called the **Base Rate Fallacy**—a critical trap in fraud, security, and medical AI.
+
+### Essential Probability Distributions
+
+| Distribution | Domain &amp; Parameters | Primary AI &amp; ML Role |
+| :--- | :--- | :--- |
+| **Bernoulli** | $\{0, 1\}$, $p \in [0, 1]$ | Single binary classification outcome (spam vs. safe) |
+| **Binomial** | $\{0, \dots, n\}$, $(n, p)$ | Number of successes across $n$ independent trials (A/B conversion counts) |
+| **Uniform** | $[a, b]$ | Unbiased random weight initialization &amp; hyperparameter search |
+| **Gaussian (Normal)** | $\mathbb{R}$, $\mathcal{N}(\mu, \sigma^2)$ | Diffusion noise schedules, VAE latents, feature standardization |
+| **Poisson** | $\{0, 1, 2, \dots\}$, $\lambda$ | Rare event arrival counts per minute (API traffic, hardware faults) |
+| **Exponential** | $[0, \infty)$, $\lambda$ | Time elapsed between Poisson events (queueing &amp; survival models) |
+
+- **Expectation ($\mathbb{E}[X]$), Variance ($\text{Var}(X)$) & Covariance ($\text{Cov}(X, Y)$):** Measure average outcome, spread ($\mathbb{E}[(X-\mu)^2]$), and joint linear co-movement.
+- **Central Limit Theorem (CLT):** The average of many independent random samples approaches a **Gaussian distribution** regardless of the underlying data's shape—justifying confidence intervals and why **mini-batch SGD** estimates the true gradient reliably!
 
 ---
 
 ## 4. Statistics & Information Theory
 
 ### Hypothesis Testing & Parameter Estimation
-- **Descriptive Statistics:** Mean, median, quartiles, standard deviation, and skewness.
-- **Hypothesis Testing:** Compute a **$p$-value** (probability of seeing data at least as extreme if the Null Hypothesis $H_0$ were true), **confidence intervals**, and run controlled **A/B tests** to validate model improvements in production.
-- **MLE (Maximum Likelihood Estimation):** Picks parameters $\theta$ maximizing data probability $\arg\max_\theta P(D \mid \theta)$ (equivalent to minimizing Cross-Entropy / MSE!).
-- **MAP (Maximum A Posteriori):** Adds a prior belief $\arg\max_\theta P(D \mid \theta)P(\theta)$ — mathematically equivalent to adding **$L_2$ / $L_1$ regularization**!
+- **Descriptive Statistics:** Mean vs. median (robust to outliers), quartiles/IQR, standard deviation, and skewness.
+- **Hypothesis Testing:** Compute a **$p$-value** (probability of seeing data at least as extreme *assuming* the Null Hypothesis $H_0$ is true), **confidence intervals**, and run controlled **A/B tests** before shipping new models to production.
+- **MLE (Maximum Likelihood Estimation):** Picks parameters $\theta$ maximizing data probability $\arg\max_\theta P(D \mid \theta)$—which mathematically reduces to minimizing **Cross-Entropy** for classification or **MSE** under Gaussian noise!
+- **MAP (Maximum A Posteriori):** Multiplies likelihood by a prior belief $\arg\max_\theta P(D \mid \theta)P(\theta)$ — mathematically equivalent to adding **$L_2$ (Gaussian prior)** or **$L_1$ (Laplace prior)** weight regularization to prevent overfitting!
 
 ### Information Theory
 - **Shannon Entropy $H(P)$:** Minimum average bits needed to encode events from distribution $P$:
   $$H(P) = -\sum_{x} P(x) \log_2 P(x)$$
-- **Cross-Entropy $H(P, Q)$:** Average bits wasted when coding true events $P$ using predicted distribution $Q$: $-\sum_x P(x)\log Q(x)$.
-- **Kullback–Leibler (KL) Divergence:** Extra surprise/bits lost when approximating true $P$ with $Q$ (used constantly in **VAEs**, **RLHF/PPO**, and **knowledge distillation**!):
+  A fair coin ($[0.5, 0.5]$) has maximum uncertainty ($1.0$ bit); a biased coin ($[0.99, 0.01]$) has low entropy ($0.081$ bits).
+- **Cross-Entropy $H(P, Q)$:** Average bits needed when coding true events $P$ using a model's predicted distribution $Q$: $-\sum_x P(x)\log Q(x)$.
+- **Kullback–Leibler (KL) Divergence:** Extra surprise/bits wasted when approximating true $P$ with $Q$ (used constantly in **VAEs**, **RLHF/PPO**, and **knowledge distillation**!):
   $$D_{\text{KL}}(P \parallel Q) = \sum_{x} P(x) \log \frac{P(x)}{Q(x)} = H(P, Q) - H(P) \ge 0$$
+
+### Worked Numerical Example: Asymmetry of KL Divergence
+Let true distribution $P = [0.80, 0.20]$ and model prediction $Q = [0.50, 0.50]$ (using natural log, in nats):
+- $D_{\text{KL}}(P \parallel Q) = 0.80 \ln\frac{0.80}{0.50} + 0.20 \ln\frac{0.20}{0.50} = 0.80(0.4700) + 0.20(-0.9163) = \mathbf{0.1927\text{ nats}}$
+- $D_{\text{KL}}(Q \parallel P) = 0.50 \ln\frac{0.50}{0.80} + 0.50 \ln\frac{0.50}{0.20} = 0.50(-0.4700) + 0.50(0.9163) = \mathbf{0.2231\text{ nats}}$
+Notice $D_{\text{KL}}(P \parallel Q) \neq D_{\text{KL}}(Q \parallel P)$! KL Divergence is **not** a symmetric distance metric. Minimizing *Forward KL* ($P \parallel Q$) forces $Q$ to cover all modes of $P$ (avoiding zero probability where $P > 0$), while *Reverse KL* ($Q \parallel P$) concentrates $Q$ onto a single high-probability mode of $P$.
 
 <KeyTakeaway title="Everything Connects">
   Minimizing <strong>Cross-Entropy</strong> in neural networks is mathematically identical to <strong>Maximum Likelihood Estimation (MLE)</strong> and minimizing <strong>KL Divergence</strong> from the true data distribution.
@@ -91,7 +135,19 @@ In AI, every piece of information—pixels, word embeddings, neural weights—is
 
 ---
 
-## 5. Hands-On Lab: SVD Compression, Bayes & KL Divergence in NumPy
+## 5. Common Pitfalls & Engineering Intuition
+
+- **Pitfall 1 — Confusing $\text{Cov}(X, Y) = 0$ with Independence:** If $X \sim \text{Uniform}(-1, 1)$ and $Y = X^2$, then $\text{Cov}(X, Y) = 0$ even though $Y$ is 100% determined by $X$! Covariance only detects *linear* relationships.
+- **Pitfall 2 — Ignoring Base Rates in Rare-Event Classifiers:** Always check Precision and False Discovery Rate alongside sensitivity/recall when positives are `< 2%` of traffic.
+- **Pitfall 3 — Misinterpreting $p$-values:** A $p$-value of `0.03` is **not** the probability that the Null Hypothesis is true; it is $P(\text{data this extreme} \mid H_0\text{ is true})$.
+
+<KeyTakeaway title="Engineering Intuition: Why Shapes Tell You 80% of the Story">
+  Whenever debugging PyTorch or NumPy code, trace tensor shapes at every step (e.g., <code>(B, T, D) @ (D, V) -&gt; (B, T, V)</code>). Most linear algebra bugs reveal themselves immediately through mismatched inner dimensions.
+</KeyTakeaway>
+
+---
+
+## 6. Hands-On Lab: SVD Compression, Bayes & KL Divergence in NumPy
 
 Run three foundational AI math operations locally in Python: low-rank SVD approximation, Bayesian medical diagnosis update, and KL Divergence between two probability distributions.
 
@@ -135,7 +191,7 @@ print(f"H(P) = {entropy_P:.4f} | H(P,Q) = {cross_entropy:.4f} | KL(P||Q) = {kl_d
 
 ---
 
-## 6. Knowledge Check
+## 7. Knowledge Check
 
 <QuizCard
   client:visible
@@ -149,4 +205,60 @@ print(f"H(P) = {entropy_P:.4f} | H(P,Q) = {cross_entropy:.4f} | KL(P||Q) = {kl_d
   ]}
   correctIndex={1}
   explanation="KL Divergence measures the extra information lost when distribution Q approximates reference distribution P. It equals zero only when both distributions match identically."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-03-q2"
+  question="Why do vector databases and RAG pipelines commonly compare text embeddings using Cosine Similarity rather than raw Dot Product or Euclidean distance alone?"
+  options={[
+    "Cosine similarity normalizes by vector magnitudes, measuring purely the angular alignment (semantic direction) between two embeddings regardless of length",
+    "Cosine similarity is always faster to compute than matrix multiplication",
+    "Cosine similarity guarantees every matrix has a non-zero determinant",
+    "Cosine similarity turns every rectangular matrix into an orthogonal square matrix"
+  ]}
+  correctIndex={0}
+  explanation="Dividing the dot product by ||a|| ||b|| removes vector magnitude differences, isolating cos(theta)—so two embeddings pointing in the same semantic direction score 1.0 even if one vector is longer."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-03-q3"
+  question="Why do large neural network optimizers (like Adam) avoid computing and inverting the exact Hessian matrix H during training?"
+  options={[
+    "The Hessian matrix only contains first-order partial derivatives",
+    "Inverting the Hessian always causes underfitting on convex bowls",
+    "For N parameters, the exact Hessian is an N x N matrix requiring O(N^2) memory and O(N^3) inversion time, which is computationally impossible at millions or billions of parameters",
+    "The Chain Rule cannot be applied to second-order derivatives"
+  ]}
+  correctIndex={2}
+  explanation="With N = 1 billion parameters, an N x N Hessian contains 10^18 entries. Practical optimizers use first-order gradients and cheap diagonal curvature estimates instead."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-03-q4"
+  question="A credit-card fraud detector has 99% sensitivity and a 2% false-positive rate, and actual fraud occurs in 0.1% of transactions. When the detector flags a transaction as fraud, why is the true probability of fraud still quite low (~4.7%)?"
+  options={[
+    "Because the Central Limit Theorem does not apply to financial data",
+    "Because the Jacobian matrix of the classifier is singular",
+    "Because Shannon Entropy is negative for rare events",
+    "Because of the Base Rate Fallacy: the 2% false-positive rate across the 99.9% legitimate transactions outnumbers the 0.1% true fraud cases"
+  ]}
+  correctIndex={3}
+  explanation="By Bayes' Theorem, false positives (0.02 * 0.999 = 0.01998) far exceed true positives (0.99 * 0.001 = 0.00099), yielding a posterior of 0.00099 / (0.00099 + 0.01998) = 4.7%."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-03-q5"
+  question="Adding an L2 weight penalty (lambda * ||w||^2) to a Maximum Likelihood loss function corresponds probabilistically to which Bayesian technique?"
+  options={[
+    "Maximum A Posteriori (MAP) estimation with a zero-mean Gaussian prior over the model weights",
+    "Minimizing the determinant of the covariance matrix",
+    "Replacing Cross-Entropy with symmetric Euclidean distance",
+    "Switching from Gradient Descent to Singular Value Decomposition"
+  ]}
+  correctIndex={0}
+  explanation="Taking the negative log of P(D | w) * P(w) where P(w) is Gaussian yields the data loss (negative log-likelihood) plus a quadratic penalty proportional to ||w||^2—which is L2 regularization."
 />

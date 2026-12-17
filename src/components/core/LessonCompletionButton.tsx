@@ -13,20 +13,20 @@ export default function LessonCompletionButton({ slug }: LessonCompletionButtonP
     <button
       type="button"
       onClick={() => toggleLesson(slug)}
-      className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-medium transition-all ${
+      className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold transition-all ${
         isDone
-          ? 'border-[#ceead6] bg-[#e6f4ea] text-[#137333] hover:bg-[#d7efe0]'
-          : 'border-[#dadce0] bg-white text-[#3c4043] hover:border-[#bdc1c6] hover:bg-[#f8f9fa]'
+          ? 'border-ok/35 bg-ok-soft text-ok-ink hover:opacity-90'
+          : 'border-line bg-surface text-body hover:border-brand/50 hover:bg-surface2 hover:text-ink'
       }`}
     >
       {isDone ? (
         <>
-          <CheckCircle2 className="h-4 w-4 text-[#1e8e3e]" />
+          <CheckCircle2 className="h-4 w-4 text-ok" />
           <span>Completed</span>
         </>
       ) : (
         <>
-          <Circle className="h-4 w-4 text-[#80868b]" />
+          <Circle className="h-4 w-4 text-muted" />
           <span>Mark Complete</span>
         </>
       )}

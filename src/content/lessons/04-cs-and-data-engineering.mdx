@@ -20,59 +20,119 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. The Python Ecosystem for AI Engineering
 
-AI runs on Python because it pairs readable syntax with ultra-fast C/CUDA libraries under the hood. Production AI engineers rely on these language features daily:
+**Mental Model:** Pure Python is an **ergonomic steering wheel**, while compiled **C, Rust, and CUDA** are the high-horsepower engine underneath. Python `for` loops feel slow because every single iteration checks dynamic types, unboxes `PyObject` pointers, and follows interpreter bytecode. Production AI code pushes heavy numerical loops down into compiled libraries while using clean Python idioms for orchestration:
 
-- **Core Data Structures:** `list` (ordered), `tuple` (immutable), `dict` ($O(1)$ hash map), and `set` ($O(1)$ uniqueness/membership).
-- **Object-Oriented Programming (OOP):** Classes, inheritance, and magic methods (`__init__`, `__call__`, `__len__`, `__getitem__`)—essential for PyTorch `nn.Module` layers and custom `Dataset` classes.
-- **Functional Programming:** Pure functions, `map`/`filter`, list comprehensions, and `lambda` expressions for declarative data transforms.
-- **Decorators (`@timer`, `@torch.no_grad()`):** Wrap functions cleanly to add logging, caching, or disable autograd tracking.
-- **Generators (`yield`):** Stream gigabytes of training data one batch at a time with **$O(1)$ RAM**, instead of loading entire datasets into memory.
-- **Type Hinting (`pydantic`, `typing`):** Catch shape/schema bugs early and define strict JSON tool schemas for LLMs (`def score(x: list[float]) -> float`).
-- **Asynchronous Execution (`asyncio`):** Call dozens of external LLM APIs or vector DB queries **concurrently** (`await asyncio.gather(...)`) instead of blocking sequentially.
+- **Core Data Structures:** `list` (dynamic array, $O(1)$ append, $O(N)$ membership scan), `tuple` (immutable, hashable), `dict` ($O(1)$ hash map), and `set` ($O(1)$ uniqueness/membership).
+- **Object-Oriented Programming (OOP):** Classes, inheritance, and dunder (magic) methods (`__init__`, `__call__`, `__len__`, `__getitem__`)—the exact interface required by PyTorch `nn.Module` layers and custom `Dataset` pipelines.
+- **Functional Programming:** Pure functions, `map`/`filter`, list comprehensions, and `lambda` expressions for stateless, reproducible transforms.
+- **Decorators (`@timer`, `@torch.no_grad()`):** Wrap functions cleanly to add latency logging, retries, caching, or disable gradient tracking during inference.
+- **Generators (`yield`):** Stream hundreds of gigabytes of training examples lazily one batch at a time with **$O(1)$ RAM**, instead of crashing with an Out-Of-Memory error by loading an entire corpus into a Python `list`.
+- **Type Hinting (`pydantic`, `typing`):** Catch schema bugs before deployment and define strict JSON tool schemas for LLM function calling (`def score(x: list[float]) -> float`).
+- **Asynchronous Execution (`asyncio`):** Because LLM API calls and vector DB lookups spend 99% of their time waiting on network I/O, `await asyncio.gather(...)` executes 50 concurrent prompts in ~1 second instead of 50 seconds sequentially.
+
+### Code Pattern: Streaming $O(1)$ Memory Generator vs. Eager List
+```python
+# BAD: Loads all 10 million lines into RAM at once -> O(N) memory crash
+# rows = [parse(line) for line in open("corpus.jsonl")]
+
+# GOOD: Streams lazily one batch at a time -> O(batch_size) memory
+def stream_batches(path: str, batch_size: int = 128):
+    batch = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            batch.append(line.strip())
+            if len(batch) == batch_size:
+                yield batch
+                batch = []
+    if batch:
+        yield batch
+```
 
 ---
 
 ## 2. Numerical, Tabular & Visualization Libraries
 
-- **NumPy (Vectorization):** Replaces slow Python `for` loops with contiguous C-memory SIMD array operations—frequently **20&times; to 100&times; faster**.
-- **Pandas vs. Polars:**
-  - **Pandas:** The classic Python DataFrame library for exploratory analysis and scikit-learn pipelines.
-  - **Polars:** Written in Rust with Apache Arrow columnar memory, lazy query optimization, and multi-core execution—often **5&times; to 30&times; faster** on multi-GB tables.
-- **Visualization:** **Matplotlib** (low-level control), **Seaborn** (statistical plots like heatmaps/distributions), and **Plotly** (interactive browser dashboards).
+- **NumPy (Vectorization & Broadcasting):**
+  Replaces slow Python `for` loops with contiguous C-memory SIMD array operations—frequently **20&times; to 100&times; faster**.
+  - **Broadcasting Intuition:** If `X` has shape `(1000, 64)` and `mean` has shape `(64,)`, writing `X - mean` automatically stretches `mean` virtually across all 1,000 rows *without copying memory* in Python!
+  - **Views vs. Copies:** Slicing a NumPy array (`arr[:, :5]`) creates a zero-copy **view**; mutating the slice mutates the original array unless you explicitly call `.copy()`.
+- **Pandas vs. Polars:** Choose the right DataFrame engine for data volume and latency:
+
+| Dimension | Pandas | Polars |
+| :--- | :--- | :--- |
+| **Core Engine** | Python + NumPy/PyArrow (largely single-core) | Rust + Apache Arrow columnar memory (multi-core) |
+| **Execution Mode** | Eager (executes each step immediately) | Eager + **Lazy query optimizer** (pushes filters &amp; projections down) |
+| **Ecosystem Fit** | Classic EDA, scikit-learn, notebooks | Multi-GB ETL pipelines, feature engineering at speed |
+| **Relative Speed** | Baseline (1&times;) | Typically **5&times; to 30&times; faster** on joins &amp; group-bys |
+
+- **Visualization:** **Matplotlib** (publication-grade low-level control), **Seaborn** (statistical heatmaps, violin/pair plots), and **Plotly** (interactive zoomable browser dashboards).
 
 ---
 
 ## 3. Software & Data Engineering Fundamentals
 
-- **Big-O Time & Space Complexity:** Knowing why brute-force search is $O(N)$, sorting is $O(N \log N)$, hash lookup is $O(1)$, and Transformer self-attention is $O(N^2)$ immediately tells you what breaks at 10 million rows or 100K tokens.
-- **SQL & Relational Databases (PostgreSQL):** Joins, aggregations, window functions (`ROW_NUMBER()`, `PARTITION BY`), and indexes for structured analytics—plus `pgvector` for hybrid AI apps.
-- **NoSQL Stores:** Document databases (MongoDB), key-value caches (Redis for semantic caching), and wide-column/graph stores (Neo4j for GraphRAG).
-- **Tooling Essentials:** **Git** (`branch`, `commit`, `rebase`, PR reviews), **Linux CLI** (`grep`, `rg`, `awk`, `ssh`, `tmux`, `nvidia-smi`), and isolated **virtual environments** (`uv`, `venv`, `conda`) so package versions never collide.
+### Big-O Time & Space Complexity (Why Scale Breaks Naive Code)
+Understanding algorithmic scaling tells you immediately what breaks when moving from a 1,000-row prototype to 10 million production records or 100K-token LLM contexts:
+
+| Complexity | Operations at $N = 1{,}000$ | Operations at $N = 1{,}000{,}000$ | AI &amp; Data Example |
+| :--- | :--- | :--- | :--- |
+| **$O(1)$** | 1 | 1 | Hash lookup in `dict` / `set`, Redis cache hit |
+| **$O(\log N)$** | ~10 | ~20 | Binary search, B-Tree SQL index lookup |
+| **$O(N)$** | 1,000 | 1,000,000 | Single linear scan over rows, dot product |
+| **$O(N \log N)$** | ~10,000 | ~20,000,000 | Sorting a DataFrame, building KD-trees |
+| **$O(N^2)$** | 1,000,000 | **1,000,000,000,000** | Naive nested loops, full Transformer self-attention |
+
+### Databases & Engineering Tooling
+- **SQL & Relational Databases (PostgreSQL):** Joins, aggregations, B-Tree indexes, and **window functions** (`ROW_NUMBER()`, `LAG()`, `AVG(...) OVER (PARTITION BY user_id ORDER BY ts)`) to compute rolling ML features *without* collapsing individual rows—plus `pgvector` for hybrid SQL + vector similarity search.
+- **NoSQL Stores:** Document databases (MongoDB for variable JSON logs), key-value caches (Redis for low-latency semantic/feature caching), and graph databases (Neo4j for GraphRAG entity traversal).
+- **Tooling Essentials:** **Git** (`branch`, `commit`, `rebase`, clean PR diffs), **Linux CLI** (`rg`, `grep`, `awk`, `ssh`, `tmux`, `nvidia-smi`), and isolated **virtual environments** (`uv`, `venv`, `conda`) with pinned lockfiles so dependencies remain 100% reproducible.
 
 ---
 
 ## 4. Data Preprocessing, EDA & Preventing Data Leakage
 
-Real-world datasets are always messy. Before feeding tables into any ML model:
+Real-world datasets are always incomplete, skewed, and noisy. Before feeding tables into any ML model:
 
-1. **Missing Value Imputation:** Drop sparse columns or impute numerical gaps with **mean/median** (or model-based KNN imputation) and categorical gaps with `"Missing"` or mode—*plus* add a binary `was_missing` indicator flag!
-2. **Outlier Detection:** Inspect boxplots, Z-scores ($|z| > 3$), or Interquartile Range (IQR) to cap sensor glitches without deleting genuine fraud spikes.
-3. **Feature Scaling:**
+1. **Missing Value Imputation:** Drop nearly empty columns or impute numerical gaps with **median** (outlier-resistant) or **mean** (or KNN/iterative imputation), and categorical gaps with `"Missing"` or mode—*plus* add a binary `was_missing` indicator column because missingness itself often carries signal (e.g., an omitted income field on a loan application)!
+2. **Outlier Detection:** Inspect boxplots, Z-scores ($|z| > 3$), or Interquartile Range (IQR: $[Q_1 - 1.5\cdot\text{IQR}, Q_3 + 1.5\cdot\text{IQR}]$) to cap sensor glitches without deleting genuine high-value fraud spikes.
+3. **Feature Scaling (Worked Numerical Contrast):**
    - **Standardization (Z-Score):** $x' = \frac{x - \mu}{\sigma}$ (zero mean, unit variance—great for Linear Models, SVMs, Neural Nets).
-   - **Min-Max Normalization:** $x' = \frac{x - x_{\min}}{x_{\max} - x_{\min}} \in [0, 1]$ (sensitive to outliers; great for pixel intensities).
+   - **Min-Max Normalization:** $x' = \frac{x - x_{\min}}{x_{\max} - x_{\min}} \in [0, 1]$ (great for bounded pixel intensities `0..255`, *terrible* with extreme outliers!).
+   - **Worked Example:** Suppose 4 customer incomes are `[40k, 50k, 60k, 1,000k]`:
+     - **Min-Max** maps them to `[0.000, 0.010, 0.021, 1.000]`! All normal customers get squashed into a tiny `0.00–0.02` sliver, destroying gradient signal.
+     - **Robust Scaling** (using median and IQR) or clipping outliers before Z-score keeps normal customers cleanly separated.
 4. **Categorical Encoding:**
    - **One-Hot Encoding:** Separate binary columns for unordered categories (`Red, Blue, Green`).
-   - **Ordinal Encoding:** Integer ranks (`Low=0, Med=1, High=2`) when order carries meaning.
-   - **Target Encoding:** Replace high-cardinality IDs (`zip_code`) with smoothed mean target rate—*must* be computed strictly inside training folds!
-5. **Class Imbalance:** When fraud is 0.5% of rows, accuracy lies (`99.5%` by predicting all safe!). Fix with **class weights** in the loss function, **undersampling**, or **SMOTE** (synthesizing minority neighbors—only on training data!).
+   - **Ordinal Encoding:** Integer ranks (`Low=0, Med=1, High=2`) only when order has real quantitative meaning.
+   - **Target Encoding:** Replace high-cardinality IDs (`zip_code`, `merchant_id`) with smoothed mean target rate—*must* be computed strictly out-of-fold inside training splits!
+5. **Class Imbalance:** When fraud is `0.5%` of rows, accuracy lies (`99.5%` accuracy by blindly predicting "Safe" on every transaction!).
+   - Fix training with **class weights** in the loss function, **undersampling**, or **SMOTE** (synthesizing minority neighbors—only inside training folds!).
+   - Fix evaluation by replacing Accuracy with **Precision-Recall AUC (PR-AUC)**, **$F_1$ score**, or **Recall at fixed False Positive Rate**.
+
+### Three Forms of Data Leakage to Catch Before Production
+1. **Preprocessing Leakage:** Computing global mean/std, imputers, PCA, or SMOTE *before* `train_test_split`—leaking test-set distributions into training.
+2. **Target / Future-Feature Leakage:** Including a column recorded *after* the prediction moment (e.g., using `total_hospital_bill` or `discharge_code` to predict triage severity at admission!).
+3. **Temporal & Group Leakage:** Randomly shuffling time-series data (training on Thursday to predict Tuesday!) or splitting multiple photos of the *same patient* across train and test sets. Always use **chronological splits** for time series and **`GroupKFold`** when rows cluster by user or patient.
 
 <KeyTakeaway title="The #1 Sin in Applied ML: Data Leakage">
-  <strong>Always split Train/Test FIRST</strong> before fitting scalers, imputers, PCA, or SMOTE! If you compute the mean or SMOTE synthetic samples across the entire dataset before splitting, test information leaks into training—creating fake 99% scores that collapse in production.
+  <strong>Always split Train/Test FIRST</strong> before fitting scalers, imputers, target encoders, PCA, or SMOTE! Wrap preprocessing inside a scikit-learn <code>Pipeline</code> so <code>.fit_transform()</code> runs strictly on training data and <code>.transform()</code> runs on validation/test.
 </KeyTakeaway>
 
 ---
 
-## 5. Hands-On Lab: Vectorized NumPy Speedup & Leakage-Free Standardization
+## 5. Common Pitfalls & Engineering Intuition
+
+- **Pitfall 1 — Row-by-Row `.iterrows()` in Pandas:** Iterating row-by-row over a 1M-row DataFrame turns a 5-millisecond vectorized operation into a 45-second Python bottleneck. Always vectorize with NumPy/Pandas/Polars expressions first.
+- **Pitfall 2 — Blindly Applying Min-Max Scaling to Heavy-Tailed Data:** Revenue, latency, and transaction counts follow heavy-tailed distributions. Apply `np.log1p(x)` or Robust/Standard scaling rather than Min-Max when outliers exist.
+- **Pitfall 3 — Using `asyncio` for CPU-Bound Math:** `asyncio` accelerates *I/O-bound* waiting (LLM APIs, DB queries) on a single thread; it does **not** parallelize CPU-heavy loops (use vectorized C/Rust libraries or `multiprocessing` for CPU work).
+
+<KeyTakeaway title="Engineering Intuition: Reproducibility Is a Pipeline Property">
+  A clean AI project isn't just a working notebook—it pairs pinned dependencies (<code>uv</code>/<code>venv</code>), leakage-free <code>Pipeline</code> transforms, deterministic random seeds, and time/group-aware validation splits.
+</KeyTakeaway>
+
+---
+
+## 6. Hands-On Lab: Vectorized NumPy Speedup & Leakage-Free Standardization
 
 Compare a pure-Python `for` loop against vectorized NumPy, and verify how to properly fit a `StandardScaler` on training data only before transforming unseen test data.
 
@@ -121,7 +181,7 @@ print("Scaled X_test :", np.round(X_test_scaled, 3))`}
 
 ---
 
-## 6. Knowledge Check
+## 7. Knowledge Check
 
 <QuizCard
   client:visible
@@ -135,4 +195,60 @@ print("Scaled X_test :", np.round(X_test_scaled, 3))`}
   ]}
   correctIndex={1}
   explanation="Fitting scalers, imputers, or SMOTE before splitting leaks distribution statistics from the test set into training. Always fit preprocessing strictly on the training split and apply .transform() to validation/test."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-04-q2"
+  question="Your pipeline needs to train on a 120 GB JSONL corpus on a machine with 16 GB of RAM, and simultaneously call an external LLM API for 100 independent evaluation prompts. Which pair of Python tools solves both bottlenecks?"
+  options={[
+    "A generator function (yield) for O(1) memory streaming, and asyncio.gather() for concurrent I/O-bound API calls",
+    "Loading the file into a Python tuple and using nested for-loops",
+    "Min-Max normalization and One-Hot encoding",
+    "Replacing dict lookups with O(N^2) list scans"
+  ]}
+  correctIndex={0}
+  explanation="Generators yield one batch at a time without loading the full 120 GB file into RAM, while asyncio concurrently awaits dozens of network-bound LLM API calls instead of blocking sequentially."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-04-q3"
+  question="Why does NumPy vectorization outperform a standard Python for-loop by 20x–100x on large arrays?"
+  options={[
+    "NumPy automatically splits every Python list across external cloud GPUs",
+    "NumPy converts all floating-point numbers into O(1) hash maps",
+    "NumPy stores homogeneous typed numbers in contiguous C memory and executes tight SIMD C loops without per-element Python type checking",
+    "NumPy reduces O(N) dot products to O(1) complexity"
+  ]}
+  correctIndex={2}
+  explanation="Vectorization keeps the asymptotic complexity O(N) for a dot product, yet removes Python's dynamic type-dispatch overhead by running compiled SIMD operations directly over contiguous C buffers."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-04-q4"
+  question="A feature column 'annual_spend' has most values between $50 and $500, plus a few enterprise outliers at $2,000,000. What happens if you apply Min-Max scaling without handling the outliers first?"
+  options={[
+    "The outliers are automatically deleted from the DataFrame",
+    "The feature is converted into a valid probability distribution",
+    "StandardScaler throws a division-by-zero error",
+    "Nearly all normal customers get compressed into a tiny sliver near 0.0002, erasing useful resolution between $50 and $500"
+  ]}
+  correctIndex={3}
+  explanation="Min-Max divides by (x_max - x_min). One $2,000,000 outlier inflates the denominator so normal values ($50–$500) collapse to [0.0000, 0.0002]. Use log transforms, clipping, or Robust scaling instead."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-04-q5"
+  question="You train a fraud classifier on 100,000 transactions where only 0.4% are fraud. Your validation script randomly shuffles historical timestamps and celebrates '99.6% accuracy'. Which TWO mistakes occurred?"
+  options={[
+    "Using Polars instead of Pandas, and forgetting type hints",
+    "Using One-Hot encoding instead of Ordinal encoding, and using Git branches",
+    "Temporal data leakage (shuffling future timestamps into training) and evaluating imbalanced data with misleading Accuracy instead of PR-AUC / F1",
+    "Using StandardScaler inside a scikit-learn Pipeline, and using SQL window functions"
+  ]}
+  correctIndex={2}
+  explanation="Randomly shuffling time-series data leaks future patterns into past predictions (use chronological splits), and 99.6% accuracy is achieved trivially by predicting 'Safe' on every row—requiring PR-AUC, F1, or recall metrics."
 />

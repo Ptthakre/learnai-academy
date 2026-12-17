@@ -20,48 +20,94 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. Distributed Training & Mixed Precision
 
-A 70B-parameter model in 32-bit floats with AdamW optimizer states requires **over 1 TB of memory**—far beyond a single 80GB H100 GPU. Engineers scale across GPU clusters using four parallelism strategies:
+A 70B-parameter LLM does not fail to fit on one 80GB H100 GPU merely because of its weights—it blows up because of **training state memory**. In standard mixed-precision AdamW training (`BF16` forward/backward + `FP32` master states), every parameter $\Psi$ requires:
+- **BF16 Weights:** $2\Psi$ bytes
+- **BF16 Gradients:** $2\Psi$ bytes
+- **FP32 Master Weights:** $4\Psi$ bytes (prevents tiny gradient updates from rounding to zero)
+- **FP32 AdamW Optimizer States (Momentum $m$ + Variance $v$):** $4\Psi + 4\Psi = 8\Psi$ bytes
 
-- **Data Parallelism (`DDP`):** Replicates the full model on every GPU, splits each mini-batch across GPUs, and averages gradients via `AllReduce`.
-- **ZeRO (Zero Redundancy Optimizer / `FSDP`):** Eliminates memory duplication by sharding Optimizer states (ZeRO-1), Gradients (ZeRO-2), and even Model Parameters (ZeRO-3) across GPUs!
-- **Tensor Parallelism (`TP`):** Splits individual matrix multiplications ($XW$) horizontally/vertically *within* a layer across GPUs connected via ultra-fast **NVLink**.
-- **Pipeline Parallelism (`PP`):** Places Layers 1–16 on GPU 0, Layers 17–32 on GPU 1, streaming micro-batches like an assembly line.
+Total static state per parameter is **$16$ bytes/param**—so a 70B model requires $70 \times 10^9 \times 16 \approx \mathbf{1.12\text{ TB}}$ *before* counting activation tensors!
 
-### Mixed-Precision Training (`FP16`, `BF16`, `FP8`)
-- **FP16:** Narrow exponent range can overflow/underflow gradients without loss scaling.
-- **BF16 (Brain Float 16):** Keeps FP32's wide exponent range with lower mantissa precision—**standard for LLM training** with zero loss-scaling headaches!
-- **FP8:** Supported natively on Hopper/Blackwell GPUs for ~2&times; higher Tensor Core throughput.
+### Mixed-Precision Formats (`FP16`, `BF16`, `FP8`)
+| Format | Sign / Exponent / Mantissa | Dynamic Range vs. Precision | Training Role |
+| :--- | :--- | :--- | :--- |
+| **FP32** | 1 / 8 / 23 bits | Huge range, high precision | Master weights &amp; AdamW states |
+| **FP16** | 1 / 5 / 10 bits | Narrow exponent range; underflows easily | Requires dynamic **loss scaling** |
+| **BF16** | 1 / 8 / 7 bits | Matches FP32 exponent range; lower mantissa precision | **Default LLM training precision** (no loss scaling) |
+| **FP8 (E4M3 / E5M2)** | 1 / 4 / 3 or 1 / 5 / 2 bits | Very compact; ~2&times; Hopper/Blackwell Tensor Core FLOPs | Large-scale pretraining &amp; high-throughput serving |
+
+### ZeRO Sharding & 3D Parallelism
+To train models across clusters, engineers combine **ZeRO (Zero Redundancy Optimizer / PyTorch FSDP)** with **3D Parallelism**:
+
+1. **Data Parallelism (`DDP`):** Replicates the full $16\Psi$ state on every GPU, splits batches across GPUs, and synchronizes gradients via `AllReduce`. Zero memory savings per GPU.
+2. **ZeRO-1 / ZeRO-2 / ZeRO-3 Memory Split across $N$ GPUs:**
+   - **ZeRO-1:** Shards **Optimizer States** ($8\Psi/N$ + $4\Psi/N$ master weights, or total $4\Psi + 12\Psi/N$).
+   - **ZeRO-2:** Shards **Optimizer States + Gradients** ($2\Psi + 14\Psi/N$) via `ReduceScatter`.
+   - **ZeRO-3 (`FSDP`):** Shards **Optimizer States + Gradients + Model Parameters** ($16\Psi/N$ total!)—fetching weights on demand per layer via `AllGather` and discarding them immediately after forward/backward.
+3. **Tensor Parallelism (`TP`):** Splits individual weight matrices column-wise and row-wise *inside* each Transformer block across $K$ GPUs (e.g., 8 GPUs within a single node). Requires two `AllReduce` syncs per layer, so `TP` demands ultra-fast intra-node **NVLink** (~900 GB/s on H100) and degrades sharply across slower Ethernet/InfiniBand node boundaries.
+4. **Pipeline Parallelism (`PP`):** Assigns sequential layer blocks (Layers 1–20 on Node 0, 21–40 on Node 1) and streams micro-batches using **1F1B (One-Forward-One-Backward)** scheduling to minimize idle **"pipeline bubble"** time across inter-node links.
+
+#### Worked Calculation: ZeRO-3 Memory on 70B Model
+Across $N = 64$ GPUs with ZeRO-3 (`FSDP`), static model + optimizer memory per GPU drops from $1,120\text{ GB}$ to:
+$$\frac{1,120\text{ GB}}{64} = \mathbf{17.5\text{ GB per GPU}}$$
+leaving ~62 GB per 80GB H100 for activations, gradient checkpointing buffers, and communication buffers.
 
 ---
 
 ## 2. Model Compression: Making Models Smaller & Faster
 
-1. **Post-Training Quantization (`PTQ`):** Converts already-trained FP16 weights to **INT8** or **INT4** (`AWQ`, `GPTQ`, `GGUF`) using a tiny calibration set—4&times; less VRAM and up to 4&times; faster decode with ~98–99% retained quality.
-2. **Quantization-Aware Training (`QAT`):** Simulates rounding noise *during* training/fine-tuning so weights adapt to ultra-low precision (`INT4` / `1.58-bit`) with minimal accuracy loss.
-3. **Pruning:** Zeroes out individual near-zero weights (**unstructured**, hard to accelerate without 2:4 sparse hardware) or drops entire attention heads/neurons (**structured**, directly shrinks matrix dimensions).
-4. **Knowledge Distillation:** Trains a compact **Student** model (e.g., 8B) to match the soft logit probability distributions and reasoning traces of a giant **Teacher** model (e.g., 405B).
+When deploying LLMs in production, model weights often bottleneck VRAM capacity and decode latency. Four complementary compression techniques shrink models cleanly:
+
+1. **Post-Training Quantization (`PTQ` — `AWQ`, `GPTQ`, `GGUF`):** Converts trained FP16/BF16 weights to **INT8** or **INT4** after training using a small calibration set (128–512 samples). **AWQ (Activation-Aware Weight Quantization)** protects the ~1% of salient weight channels whose corresponding activations have large magnitude, preserving ~98–99% quality at 4&times; lower VRAM.
+2. **Quantization-Aware Training (`QAT`):** Inserts fake-quantization rounding nodes into the forward pass (using Straight-Through Estimators in backward) during fine-tuning so weights adapt to ultra-low precision (`INT4` or `1.58-bit` ternary) with minimal perplexity drop.
+3. **Pruning (Unstructured vs. Structured):**
+   - *Unstructured / 2:4 Semi-Structured:* Zeroes out individual small weights. General sparsity achieves poor GPU speedups due to irregular memory access, whereas **NVIDIA 2:4 structured sparsity** (2 zeros in every block of 4) unlocks 2&times; Tensor Core speedups.
+   - *Structured Pruning:* Removes entire attention heads, MLP channels, or Transformer layers—directly shrinking matrix dimensions on any hardware.
+4. **Knowledge Distillation:** Trains a compact **Student** model (e.g., 8B) to match the soft probability logits (temperature-scaled KL divergence) and reasoning traces of a giant **Teacher** model (e.g., 405B), transferring dark knowledge beyond hard one-hot labels.
 
 ---
 
-## 3. High-Throughput Serving & Hardware Fundamentals
+## 3. Roofline Model, GPU Memory Hierarchy & Serving Optimizations
 
 ### GPU Memory Hierarchy, CUDA Kernels & TPUs
-- **GPU Hierarchy:** **Registers & On-Chip SRAM** (~20 TB/s bandwidth, tiny megabytes) vs. **HBM VRAM** (~3.3 TB/s on H100, 80 GB). Writing fused **CUDA / Triton kernels** (like FlashAttention) avoids slow round-trips to HBM!
-- **TPUs (Tensor Processing Units):** Google's custom ASICs built around massive **Systolic Arrays** that stream matrix multiplies continuously without intermediate register traffic—coupled via high-speed ICI interconnects for massive pod scaling.
+An NVIDIA H100 GPU delivers **~989 TFLOP/s** of BF16 Tensor Core compute, yet its HBM3 VRAM supplies **"only" ~3.35 TB/s** of bandwidth (while tiny on-chip SRAM delivers ~20+ TB/s).
 
-### Serving Optimizations (Prefill vs. Decode)
-- **Continuous Batching:** Instead of waiting for the longest user response in a batch to finish before starting new requests, inserts new requests the instant any slot emits `EOS`—boosting GPU utilization 3–10&times;.
-- **PagedAttention (`vLLM`):** Manages KV-Cache memory in non-contiguous fixed-size pages just like an OS virtual memory manager, eliminating ~60–80% memory fragmentation waste.
-- **Speculative Decoding:** Uses a tiny fast **Draft Model** to guess the next 4–5 tokens quickly, then verifies all 5 in **one parallel forward pass** of the big target model—achieving 2–3&times; faster generation with **mathematically identical output distribution!**
-- **Compiled Runtimes (`ONNX Runtime`, `TensorRT-LLM`):** Fuse operators, optimize memory layouts, and compile static execution graphs for maximum tokens/second in production.
+Using the **Roofline Model**, compute the H100's **Arithmetic Intensity ridge point** (FLOPs per byte transferred from HBM):
+$$\text{Ridge Point} = \frac{989 \times 10^{12}\text{ FLOP/s}}{3.35 \times 10^{12}\text{ Bytes/s}} \approx \mathbf{295\text{ FLOPs/Byte}}$$
+
+Any kernel with Arithmetic Intensity below $295$ spends most of its time **waiting on HBM memory transfers** rather than computing! This single physical fact explains the entire design of modern LLM inference:
+
+- **Prefill Phase (Processing the Input Prompt):** Processes all $T_{\text{prompt}}$ tokens simultaneously via large matrix-matrix multiplications (`GEMM`). High Arithmetic Intensity (&gt; 295 FLOPs/Byte) &rarr; **Compute-Bound**.
+- **Decode Phase (Generating Tokens One-by-One):** At batch size $B = 1$, each token requires streaming *all* model weights ($W$ bytes) + KV cache from HBM just to perform ~2 FLOPs per weight (`GEMV`). Arithmetic Intensity $\approx \mathbf{1\text{–}2\text{ FLOPs/Byte}}$ &rarr; **Memory-Bandwidth-Bound!**
+
+- **Fused Kernels (`FlashAttention` / `Triton`):** Standard attention writes a huge $N \times N$ score matrix back to slow HBM and reads it again for softmax. **FlashAttention** tiles $Q, K, V$ inside fast on-chip **SRAM**, performing online softmax in one fused pass—cutting HBM traffic dramatically!
+- **TPUs (Tensor Processing Units):** Google's custom ASICs center on massive **Systolic Arrays** ($128 \times 128$ or $256 \times 256$ ALUs) that pass partial sums directly from neighbor to neighbor without register-file round-trips, linked via high-bandwidth ICI torus interconnects.
+
+### High-Throughput Serving Stack
+| Optimization | Problem Solved | Mechanism | Typical Gain |
+| :--- | :--- | :--- | :--- |
+| **Continuous Batching** | Static batching idles slots waiting for the longest sequence | Iteration-level scheduling inserts new requests the instant any slot emits `EOS` | 3–10&times; higher GPU throughput |
+| **PagedAttention (`vLLM`)** | Contiguous KV allocation wastes 60–80% VRAM on over-reserved max lengths | Splits KV cache into fixed-size non-contiguous pages mapped by a block table (OS virtual memory style) | 2–4&times; larger effective batch size |
+| **GQA + INT4 Weights** | HBM bandwidth bottleneck during autoregressive decode | GQA shrinks KV cache reads; INT4 cuts weight bytes read per token by 4&times; | Up to 3–4&times; faster single-stream decode |
+| **Speculative Decoding** | Decode at small batch size wastes Tensor Core FLOPs | Fast small **Draft Model** guesses $\gamma = 4\text{–}5$ tokens; Target Model verifies all $\gamma + 1$ positions in **one parallel pass** via rejection sampling | 2–3&times; lower latency with **identical exact distribution** |
+| **Compiled Runtimes (`TensorRT-LLM`, `ONNX`)** | Python dispatch &amp; unfused kernel launch overhead | Fuses LayerNorm/RoPE/GEMM kernels, pre-allocates static buffers, optimizes CUDA graphs | 1.5–2.5&times; production tokens/sec |
 
 <KeyTakeaway title="Prefill vs. Decode Bottlenecks">
-  <strong>Prefill</strong> (reading long prompts) is <strong>compute-bound</strong>; <strong>Decode</strong> (streaming words one by one) is <strong>memory-bandwidth-bound</strong>—which is why INT4 quantization, GQA, PagedAttention, and Speculative Decoding yield massive speedups.
+  <strong>Prefill</strong> (processing long prompts) is <strong>compute-bound</strong>; <strong>Decode</strong> (streaming tokens sequentially) is <strong>memory-bandwidth-bound</strong>. That is why INT4 weight quantization, Grouped-Query Attention (GQA), PagedAttention, Continuous Batching, and Speculative Decoding directly attack the HBM bandwidth bottleneck to multiply serving throughput.
 </KeyTakeaway>
 
 ---
 
-## 4. Hands-On Lab: GPU VRAM & KV-Cache Estimator in Python
+## 4. Common Pitfalls & Production Trade-offs
+
+- **Quantizing Weights Without Checking Reasoning/Coding Regressions:** Perplexity on WikiText-2 barely budges at INT4, yet complex multi-step code generation, tool-call JSON formatting, and math can degrade subtly. Always run task-specific eval suites after PTQ—and keep sensitive layers (first/last blocks or MoE routers) in BF16/FP16.
+- **KV-Cache OOM Crashes Under Long Contexts:** Even an 8B INT4 model (only 4 GB weights) can crash an 80 GB GPU if dozens of concurrent users send 64K-token prompts without KV-cache budgeting (`GQA`, `FP8 KV cache`, and PagedAttention prefix caching).
+- **Running Tensor Parallelism Across Slow Network Links:** Splitting `TP=8` across two 4-GPU servers connected over Ethernet stalls every single Transformer layer twice on `AllReduce`. Keep `TP` strictly inside NVLink-connected nodes, and use `PP` or `DP` across nodes.
+- **Time-to-First-Token (`TTFT`) vs. Inter-Token Latency (`ITL`) Interference:** Mixing massive 32K-token prefill requests into the same step as active decode batches causes decode users to stutter. Production systems use **chunked prefill** or **prefill-decode disaggregation** (dedicated prefill GPUs handing KV caches to dedicated decode GPUs).
+
+---
+
+## 5. Hands-On Lab: GPU VRAM & KV-Cache Estimator in Python
 
 Calculate exact GPU VRAM needed for weights and KV cache across FP16, INT8, and INT4 precisions at 32K context!
 
@@ -89,7 +135,7 @@ for bits in [16, 8, 4]:
 
 ---
 
-## 5. Knowledge Check
+## 6. Knowledge Check
 
 <QuizCard
   client:visible
@@ -103,4 +149,60 @@ for bits in [16, 8, 4]:
   ]}
   correctIndex={1}
   explanation="Because checking 5 candidate tokens in parallel takes nearly the same latency as generating 1 token on memory-bound GPUs, Speculative Decoding accelerates decoding 2-3x while preserving the target model's exact distribution."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-15-q2"
+  question="Why does a 70B-parameter model trained with mixed-precision AdamW require roughly 1.12 TB of static GPU memory before activations, and how does ZeRO-3 (FSDP) fix this?"
+  options={[
+    "Because Python strings take 16 bytes per character; ZeRO-3 compresses strings with gzip",
+    "Because Tensor Cores only accept 64-bit integers; ZeRO-3 converts them to binary",
+    "Each parameter needs BF16 weights + BF16 gradients + FP32 master weights + FP32 Adam momentum/variance (16 bytes/param total), and ZeRO-3 shards all three across N GPUs (16/N bytes per GPU)",
+    "Because DDP stores 100 copies of the dataset inside GPU SRAM"
+  ]}
+  correctIndex={2}
+  explanation="Mixed-precision AdamW consumes 2 + 2 + 4 + 8 = 16 bytes per parameter (~1.12 TB for 70B). ZeRO-1 shards optimizer states, ZeRO-2 adds gradients, and ZeRO-3 shards weights too—reducing static memory by N across N GPUs."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-15-q3"
+  question="On an H100 GPU (989 TFLOP/s BF16, 3.35 TB/s HBM3), why does INT4 weight quantization dramatically accelerate batch-1 autoregressive token decoding while barely speeding up large-batch Prefill?"
+  options={[
+    "Batch-1 Decode has tiny Arithmetic Intensity (~1-2 FLOPs/byte) and is memory-bandwidth-bound streaming weights from HBM, whereas large Prefill is compute-bound above the ~295 FLOPs/byte ridge point",
+    "INT4 cannot run during Prefill because prompts are ASCII strings",
+    "Prefill runs exclusively on the CPU while Decode runs on HBM",
+    "HBM bandwidth increases by 100x automatically during Prefill"
+  ]}
+  correctIndex={0}
+  explanation="Cutting weight size from 16-bit to 4-bit reduces HBM bytes read per generated token by 4x, directly speeding up memory-bandwidth-bound Decode. Compute-bound Prefill is already limited by Tensor Core FLOP/s rather than HBM bandwidth."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-15-q4"
+  question="What primary bottleneck does vLLM's PagedAttention solve compared to naive contiguous KV-cache allocation?"
+  options={[
+    "It eliminates the need for RoPE positional embeddings",
+    "It replaces HBM VRAM with network-attached SSDs",
+    "It trains a smaller student model via knowledge distillation",
+    "It allocates KV cache in non-contiguous fixed-size blocks via a page table, eliminating ~60-80% internal and external memory fragmentation waste so much larger batches fit in VRAM"
+  ]}
+  correctIndex={3}
+  explanation="Pre-allocating contiguous KV buffers for max_seq_len wastes huge VRAM on short sequences. PagedAttention allocates small KV blocks on demand just like OS virtual memory, enabling high concurrency."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-15-q5"
+  question="You are deploying a 70B model across two 4-GPU servers connected only by standard 100 Gbps Ethernet (each server has fast NVLink internally among its 4 GPUs). Which parallelism placement avoids severe network stalls?"
+  options={[
+    "Use Tensor Parallelism (TP=8) across all 8 GPUs spanning both servers",
+    "Keep Tensor Parallelism within each NVLink node (TP=4) and use Pipeline Parallelism (PP=2) or Data Parallelism across the two servers",
+    "Disable all communication and let the two servers diverge",
+    "Move the KV cache onto CPU RAM over Ethernet"
+  ]}
+  correctIndex={1}
+  explanation="Tensor Parallelism requires two blocking AllReduce syncs per Transformer layer, which bottlenecks heavily over Ethernet. Keeping TP inside NVLink nodes and using PP or DP between nodes aligns communication with hardware bandwidth."
 />

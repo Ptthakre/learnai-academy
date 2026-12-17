@@ -20,49 +20,119 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. Production RAG, Reranking & GraphRAG
 
-**Retrieval-Augmented Generation (RAG)** grounds an LLM in external, up-to-date, permission-checked knowledge rather than relying solely on frozen weights:
+**Retrieval-Augmented Generation (RAG)** grounds an LLM in external, up-to-date, permission-checked knowledge rather than relying solely on static pretraining weights. A naive "embed chunks and take top-3 cosine matches" prototype breaks quickly in production on exact error codes, acronyms, multi-hop questions, and permission boundaries. Production RAG therefore behaves like a **multi-stage search funnel**.
 
-1. **Hybrid Retrieval (Dense + BM25):** Combines semantic vector similarity with exact lexical keyword search, merged cleanly via **Reciprocal Rank Fusion (RRF)**:
-   $$\text{RRF}(d) = \sum_{r \in \text{retrievers}} \frac{1}{k + \text{rank}_r(d)}, \quad k = 60$$
-2. **Cross-Encoder Reranking:** Fast bi-encoders embed query and chunks *separately*. A **Cross-Encoder Reranker** reads `(query, chunk)` together with full cross-attention over the top 50 candidates, scoring the top 5 with dramatically higher precision.
-3. **GraphRAG (Knowledge Graph + Vector Search):** Standard chunk-based RAG struggles on *global* or *multi-hop* questions (*"How do all suppliers in Region X connect to Product Y?"*). **GraphRAG** extracts entities and relationships into a **Knowledge Graph** + hierarchical community summaries—letting retrieval traverse multi-hop structural links!
+### Stage 1: Ingestion, Chunking & Metadata Filtering
+- **Chunking Strategy:** Fixed-token chunks (e.g., 300–512 tokens with 10–15% overlap) often slice tables or function signatures in half. **Structure-aware / semantic chunking** splits along Markdown headings, AST boundaries, or paragraph breaks while attaching rich metadata (`tenant_id`, `acl_groups`, `updated_at`, `doc_type`).
+- **Pre-Retrieval ACL Enforcement:** Never filter permissions *after* the LLM reads retrieved chunks. Always apply **Access Control List (ACL)** predicates inside the vector/search index query (`WHERE tenant_id = ... AND group IN user_groups`) so unauthorized documents never enter the prompt context.
+
+### Stage 2: Hybrid Retrieval & Reciprocal Rank Fusion (RRF)
+Dense vector embeddings capture semantic paraphrasing (*"login timeout"* matches *"authentication session expiration"*), while **BM25** lexical search excels at exact identifiers (`ERR_502_GATEWAY`, SKU numbers, function names). Combining both via **Reciprocal Rank Fusion (RRF)** avoids brittle score normalization because BM25 scores ($0$ to $50+$) and cosine similarities ($-1$ to $1$) live on incompatible scales:
+
+$$\text{RRF}(d) = \sum_{r \in \text{retrievers}} \frac{1}{k + \text{rank}_r(d)}, \quad k = 60$$
+
+#### Worked Calculation: RRF Score Fusion
+Suppose a user asks: *"Why does SSO fail with ERR_502?"* and two retrievers return top-3 ranks ($k = 60$):
+- **BM25 ranks:** 1. `doc_err_502`, 2. `doc_auth_guide`, 3. `doc_billing_faq`
+- **Dense Vector ranks:** 1. `doc_auth_guide`, 2. `doc_sso_setup`, 3. `doc_err_502`
+
+Computing each document's fused score:
+- `doc_auth_guide`: $\frac{1}{60 + 2} + \frac{1}{60 + 1} = 0.01613 + 0.01639 = \mathbf{0.03252}$
+- `doc_err_502`: $\frac{1}{60 + 1} + \frac{1}{60 + 3} = 0.01639 + 0.01587 = \mathbf{0.03226}$
+- `doc_sso_setup`: $0 + \frac{1}{60 + 2} = \mathbf{0.01613}$
+- `doc_billing_faq`: $\frac{1}{60 + 3} + 0 = \mathbf{0.01587}$
+
+Documents validated by **both** lexical and semantic retrievers rise decisively to the top, while single-retriever hits remain ranked below them. Setting $k = 60$ dampens outlier rank-1 spikes so consensus across retrievers outweighs an isolated top match.
+
+### Stage 3: Bi-Encoders vs. Cross-Encoder Reranking
+- **Bi-Encoder (First-Stage Retrieval):** Encodes query $q$ and document $d$ *independently* into vectors $e(q), e(d)$, enabling sub-10ms approximate nearest-neighbor (HNSW) search across millions of chunks—at the cost of losing token-to-token interaction between query and passage.
+- **Cross-Encoder Reranker (Second-Stage Precision):** Takes the top $K = 50$ candidates from Hybrid RRF and feeds `[CLS] query [SEP] chunk [SEP]` jointly through full self-attention. Because every query token attends directly to every document token, precision jumps dramatically before passing the top 5–8 chunks to the generator LLM.
+
+### Stage 4: GraphRAG for Multi-Hop & Global Synthesis
+Standard chunk RAG fails on **global sensemaking** (*"What are the top systemic risks across all 400 incident postmortems?"*) and **multi-hop entity traversal** (*"Which Tier-2 suppliers feed components into Product Y via Factory Z?"*), because no single 400-token chunk contains the full answer.
+
+| Retrieval Paradigm | Core Data Structure | Best Query Pattern | Latency & Cost Profile | Primary Failure Mode |
+| :--- | :--- | :--- | :--- | :--- |
+| **BM25 Sparse** | Inverted term index | Exact error codes, IDs, legal clauses | Sub-10ms CPU; very cheap | Misses synonyms and paraphrases |
+| **Dense Vector** | HNSW / IVF vector index | Conceptual and paraphrased questions | 10–30ms; moderate RAM | Weak on rare acronyms and exact codes |
+| **Hybrid + Cross-Encoder** | BM25 + Vector + Reranker | General enterprise Q&amp;A and docs | 100–300ms; GPU rerank cost | Struggles on corpus-wide aggregation |
+| **GraphRAG** | Knowledge Graph + Community Summaries | Multi-hop entity links &amp; global themes | High indexing cost; 200ms–2s query | Entity resolution duplicates / noisy extraction |
+
+**GraphRAG** extracts `(Entity, Relation, Entity)` triples during ingestion, clusters densely connected subgraphs via community detection (e.g., Leiden), and pre-generates hierarchical **community summaries**. At query time, **Local Search** traverses neighbor nodes around matched entities, while **Global Search** map-reduces across community summaries.
+
+<KeyTakeaway title="Retrieval Funnel Design">
+  Think of retrieval as a funnel: use cheap <strong>BM25 + Dense Vector + RRF</strong> to cast a wide recall net (top 50–100), use a <strong>Cross-Encoder Reranker</strong> to maximize precision in the top 5–8 chunks, and reserve <strong>GraphRAG</strong> for corpora where multi-hop relationships or global themes cannot fit in isolated passages.
+</KeyTakeaway>
 
 ---
 
 ## 2. Tool Use, Function Calling & Model Context Protocol (MCP)
 
-To act in the real world, models need standardized ways to connect to external systems:
+To act reliably in external systems, models must bridge unstructured natural language and strictly typed APIs.
 
-- **Function / Tool Calling:** You declare typed JSON Schemas for functions (`query_sql`, `send_email`, `search_docs`). The model emits structured arguments; your runtime executes the function safely and returns an Observation.
-- **Model Context Protocol (MCP):** An open standard acting like **"USB-C for AI tools."** Instead of writing custom glue code for every AI app $\times$ every data source (GitHub, Postgres, Slack, Drive), an **MCP Server** exposes standardized **Tools, Resources, and Prompts** once—and any MCP-compatible AI host or agent can discover and invoke them securely!
+### Function / Tool Calling Mechanics
+1. **Schema Declaration:** The application passes typed JSON Schemas (name, description, parameter types, `enum` constraints, `required` fields) in the model's system/tool context.
+2. **Structured Proposal:** Instead of answering the user directly, the model emits a structured tool-call payload (e.g., `{"name": "query_orders", "arguments": {"customer_id": "cust_942", "limit": 5}}`).
+3. **Runtime Validation & Execution:** Your application runtime—**never the LLM directly**—validates arguments against the schema (plus authorization checks), executes the function, and appends the serialized result as a `tool` observation message.
+
+### Model Context Protocol (MCP) Architecture
+Before MCP, connecting $M$ AI applications (IDE assistants, web chat apps, autonomous workers) to $N$ data/tool providers (GitHub, Postgres, Slack, Google Drive) required $M \times N$ bespoke integrations. **MCP** standardizes this into an open client-server protocol (**"USB-C for AI tools"**):
+
+- **MCP Host:** The user-facing AI application (IDE, desktop client, agent runtime) managing security prompts and model orchestration.
+- **MCP Client:** Protocol connector inside the Host maintaining a 1:1 stateful session (`stdio` locally or `Streamable HTTP` remotely) with an MCP Server.
+- **MCP Server:** Lightweight adapter exposing standardized capabilities from an external system:
+  - **Tools** (Model-controlled): Executable actions with JSON Schemas (`create_issue`, `run_readonly_sql`).
+  - **Resources** (Application-controlled): Read-only URI-addressed context (`postgres://prod/schema`, `file:///repo/README.md`) injected into context without invoking side effects.
+  - **Prompts** (User-controlled): Reusable slash-command templates or domain workflows curated by the server author.
+
+Because capabilities are discovered dynamically via `tools/list` and `resources/list`, any MCP-compliant agent can integrate a new server without rewriting application glue code—provided the Host enforces least-privilege permissions and human confirmation on state-mutating tools.
 
 ---
 
 ## 3. Agentic Reasoning Loops, Memory & Orchestration
 
-What separates an **Autonomous Agent** from a single prompt? A goal-directed control loop with tools and memory:
+An **Autonomous Agent** wraps an LLM inside a goal-directed control loop equipped with tools, memory, and termination guardrails.
 
-### Reasoning Loops
-- **ReAct (Reason + Act):** Alternates `Thought -> Action (Tool) -> Observation` step-by-step, adapting dynamically to surprises in tool results.
-- **Plan-and-Solve:** First generates an explicit multi-step checklist/plan *before* touching tools, then executes sub-tasks (and re-plans if a step fails)—reducing drift on long tasks.
+### Reasoning & Execution Loops
+- **ReAct (Reason + Act):** Alternates `Thought -> Action (Tool) -> Observation` one step at a time. Because the agent inspects each observation before choosing the next action, ReAct handles unexpected errors, missing files, or dynamic search results gracefully. However, over long horizons, ReAct can drift off-goal or burn tokens revisiting dead ends.
+- **Plan-and-Solve (Plan-and-Execute):** Generates an explicit structured dependency plan *before* calling any tools, executes steps via focused worker calls, and invokes a **re-planner** only when an assertion fails. This lowers cost (a frontier planner builds the plan once while cheaper models execute sub-steps) and prevents goal drift.
+- **Reflection / Critic Loops:** Adds an explicit verification step (unit tests, linter, rubric critic) after generating an artifact so the agent self-corrects before returning output.
 
 ### Agent Memory Architectures
-- **Working (Short-Term) Memory:** The active LLM context window holding current task state and recent tool observations.
-- **Episodic Memory:** Logs of past task trajectories (*"Last time deployment failed with error X, fix Y worked"*), retrieved to avoid repeating mistakes.
-- **Semantic Memory:** Long-term structured facts, user preferences, and domain knowledge stored in vector DBs or knowledge graphs.
+| Memory Tier | Analogy | Storage Mechanism | What It Holds | Main Risk |
+| :--- | :--- | :--- | :--- | :--- |
+| **Working Memory** | CPU Cache / RAM | Active LLM context window | System instructions, current plan, recent tool outputs | **Context rot** &amp; quadratic attention cost when bloated |
+| **Episodic Memory** | Autobiographical log | Indexed trajectory store | Past task runs (*"Error X during deploy was solved by Y"*) | Retrieving stale or environment-specific fixes |
+| **Semantic Memory** | Reference encyclopedia | Vector DB + Knowledge Graph | User preferences, org glossary, verified domain facts | Contradictory facts without temporal versioning |
 
-### Multi-Agent Orchestration
-Complex projects often split responsibilities across specialized agents:
-- **Supervisor / Router Pattern:** One coordinator delegates sub-tasks to specialist workers (Researcher, Coder, Verifier) and aggregates results.
-- **Handoffs & Guardrails:** Always enforce `max_steps` budgets, sandboxing, and **Human-in-the-Loop (HITL)** approval before irreversible actions (payments, deletes, emails).
+### Multi-Agent Orchestration Patterns
+Splitting a monolithic prompt into specialized agents improves modularity when tasks span distinct toolsets or require independent verification:
+- **Supervisor / Router Pattern:** A coordinator decomposes the objective, dispatches scoped sub-tasks to specialist agents (e.g., *Retriever*, *SQL Analyst*, *Reviewer*), and synthesizes final outputs.
+- **Sequential Pipeline / Handoffs:** Deterministic stages (`Research -> Draft -> Fact-Check`) pass typed state objects forward, minimizing coordination overhead.
+- **Hierarchical Swarms:** Sub-teams solve isolated slices in parallel while reporting concise summaries upward so the parent context window stays clean.
+
+### Production Guardrails for Agent Loops
+1. **Hard Budgets:** Enforce `max_steps`, `max_wall_clock_seconds`, and `max_token_cost` circuit breakers on every run.
+2. **Tool Sandboxing &amp; Idempotency:** Run code tools inside ephemeral containers; require idempotency keys on retries so network timeouts never double-charge a customer.
+3. **Human-in-the-Loop (HITL) Gates:** Classify tools into **Read-Only** (auto-execute), **Reversible Write** (log and notify), and **Irreversible / High-Impact** (refunds, production deploys, external emails—block until explicit user approval).
+4. **Context Compaction:** Summarize or prune verbose tool payloads (like 10,000-line JSON dumps) before appending to working memory so critical instructions are never drowned out.
 
 <KeyTakeaway title="Workflows vs. Autonomous Agents">
-  Use deterministic <strong>workflows</strong> whenever steps are known upfront. Introduce <strong>ReAct / Plan-and-Solve agents</strong> with strict step caps and MCP tools when tasks require dynamic branching based on what the model discovers.
+  Use deterministic <strong>workflows</strong> whenever control flow is known upfront—they are cheaper, faster, and testable. Introduce <strong>ReAct or Plan-and-Solve agents</strong> with strict step caps, scoped MCP tools, and HITL gates only when branching depends dynamically on intermediate tool observations.
 </KeyTakeaway>
 
 ---
 
-## 4. Hands-On Lab: Hybrid RRF Retrieval + ReAct Tool-Calling Agent
+## 4. Common Pitfalls & Production Trade-offs
+
+- **Over-Chunking vs. Under-Chunking:** Tiny 100-token chunks lose surrounding context (pronouns, table headers), while 2,000-token chunks dilute embedding vectors with unrelated topics. A proven pattern is **Small-to-Big Retrieval**: embed crisp 200-token child chunks for high-precision matching, then return their 800-token parent section to the LLM.
+- **Context Window Overload ("Lost in the Middle"):** Stuffing 40 retrieved chunks into a 128K prompt increases latency, raises cost, and degrades recall on facts buried in the middle. Reranking down to 5–8 high-signal chunks routinely beats stuffing 30+ noisy chunks.
+- **Unbounded Agent Loops &amp; Cascading Tool Errors:** When an API returns a vague `400 Bad Request`, naive ReAct agents often retry the exact same malformed arguments until hitting token limits. Always return **actionable error messages** (`"Invalid date format; expected YYYY-MM-DD"`) and halt repeated identical calls via loop detection.
+- **Untrusted Tool Outputs as Instructions:** Data returned by web search, email readers, or vector DBs can contain adversarial text trying to hijack the agent's next tool call—requiring strict privilege separation (covered in depth in Module 17).
+
+---
+
+## 5. Hands-On Lab: Hybrid RRF Retrieval + ReAct Tool-Calling Agent
 
 Run both core systems in Python: first fuse BM25 + dense vector rankings with **RRF**, then execute a multi-step **ReAct Agent** calling verified tools!
 
@@ -112,7 +182,7 @@ for step in range(1, 6):
 
 ---
 
-## 5. Knowledge Check
+## 6. Knowledge Check
 
 <QuizCard
   client:visible
@@ -126,4 +196,60 @@ for step in range(1, 6):
   ]}
   correctIndex={1}
   explanation="MCP acts like a universal connector standard between AI applications and external data/tool servers, letting any MCP-compatible client use any MCP server cleanly."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-13-q2"
+  question="Why does production Hybrid RAG combine BM25 and Dense Vector results using Reciprocal Rank Fusion (RRF) instead of summing raw retrieval scores directly?"
+  options={[
+    "BM25 cannot return more than 1 document at a time",
+    "RRF automatically encrypts user queries for GDPR compliance",
+    "BM25 lexical scores and vector cosine similarities have incompatible numeric scales, whereas RRF combines rank positions cleanly without brittle calibration",
+    "RRF eliminates the need to store document text"
+  ]}
+  correctIndex={2}
+  explanation="Raw BM25 scores are unbounded positive numbers while cosine similarity sits in [-1, 1]. RRF uses 1 / (k + rank), making rank fusion scale-invariant and rewarding documents that rank well across multiple retrievers."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-13-q3"
+  question="In a two-stage RAG retrieval pipeline, why is a Cross-Encoder Reranker applied only to the top ~50 candidates rather than all 5 million documents in the corpus?"
+  options={[
+    "A Cross-Encoder runs full joint attention over each (query, chunk) pair at query time, making it far too slow for full-corpus search but ideal for high-precision reranking of a small candidate set",
+    "Cross-Encoders can only process English text under 5 tokens",
+    "Vector databases refuse to store Cross-Encoder outputs",
+    "Bi-Encoders have higher accuracy than Cross-Encoders on every query"
+  ]}
+  correctIndex={0}
+  explanation="Bi-Encoders precompute document embeddings once for millisecond ANN search across millions of chunks. Cross-Encoders cannot precompute embeddings because query and document interact layer-by-layer, so they are reserved for reranking top-K candidates."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-13-q4"
+  question="A user asks a RAG assistant: 'Summarize the top three recurring root causes across all 600 engineering incident reports from 2025.' Why does standard top-5 chunk RAG fail here, and how does GraphRAG solve it?"
+  options={[
+    "Standard RAG only supports JSON files; GraphRAG converts everything to CSV",
+    "Standard RAG increases token temperature to 2.0 on summaries",
+    "Standard RAG blocks queries containing numbers like 600",
+    "Top-5 chunk retrieval only surfaces a handful of isolated fragments, whereas GraphRAG builds entity-relationship graphs and hierarchical community summaries to synthesize global corpus themes"
+  ]}
+  correctIndex={3}
+  explanation="Global sensemaking questions require aggregating patterns across an entire corpus rather than matching one narrow passage. GraphRAG's community summaries enable map-reduce global synthesis across the whole graph."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-13-q5"
+  question="An autonomous customer-support agent has MCP access to read_order, issue_refund, and send_email. Which guardrail architecture best prevents costly failures in production?"
+  options={[
+    "Allow the LLM to execute issue_refund automatically whenever confidence > 50% and remove step limits",
+    "Enforce max_steps and loop detection, auto-execute read-only tools, use idempotency keys on retries, and require Human-in-the-Loop (HITL) approval before irreversible financial or external actions",
+    "Embed the entire SQL database inside the system prompt",
+    "Disable tool schema validation so the model can invent new parameters freely"
+  ]}
+  correctIndex={1}
+  explanation="Production agent safety relies on defense in depth: hard step/budget caps, loop detection, idempotent retries, and HITL confirmation gates before irreversible side effects like financial refunds."
 />

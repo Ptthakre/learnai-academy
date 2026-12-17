@@ -7,20 +7,35 @@ export async function getStaticPaths() {
     (a, b) => a.data.moduleNumber - b.data.moduleNumber
   );
 
+  const allNavLessons = lessons.map((l) => ({
+    slug: l.slug,
+    title: l.data.title,
+    moduleNumber: l.data.moduleNumber,
+    phase: l.data.phase,
+    durationMinutes: l.data.durationMinutes,
+  }));
+
   return lessons.map((lesson, index) => ({
     params: { slug: lesson.slug },
     props: {
       lesson,
+      allLessons: allNavLessons,
       prevLesson: index > 0 ? lessons[index - 1] : null,
       nextLesson: index < lessons.length - 1 ? lessons[index + 1] : null,
     },
   }));
 }
 
-const { lesson, prevLesson, nextLesson } = Astro.props;
-const { Content } = await lesson.render();
+const { lesson, allLessons, prevLesson, nextLesson } = Astro.props;
+const { Content, headings } = await lesson.render();
 ---
 
-<LessonLayout lesson={lesson} prevLesson={prevLesson} nextLesson={nextLesson}>
+<LessonLayout
+  lesson={lesson}
+  allLessons={allLessons}
+  headings={headings}
+  prevLesson={prevLesson}
+  nextLesson={nextLesson}
+>
   <Content />
 </LessonLayout>

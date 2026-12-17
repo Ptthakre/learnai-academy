@@ -23,11 +23,11 @@ const PRESETS: Record<string, { label: string; text: string }> = {
 };
 
 const TOKEN_COLORS = [
-  'bg-[#e8f0fe] text-[#1967d2] border-[#d2e3fc]',
-  'bg-[#fce8e6] text-[#c5221f] border-[#fad2cf]',
-  'bg-[#e6f4ea] text-[#137333] border-[#ceead6]',
-  'bg-[#fef7e0] text-[#b06000] border-[#feefc3]',
-  'bg-[#f3e8fd] text-[#7627bb] border-[#e9d2fd]',
+  'bg-brand-soft text-brand-ink border-brand/25',
+  'bg-accent-soft text-accent-ink border-accent/25',
+  'bg-ok-soft text-ok-ink border-ok/25',
+  'bg-warn-soft text-warn-ink border-warn/25',
+  'bg-violetBrand-soft text-violetBrand-ink border-violetBrand/25',
 ];
 
 function tokenizePreview(input: string): TokenItem[] {
@@ -64,14 +64,14 @@ export default function TokenizerSandbox() {
   };
 
   return (
-    <div className="my-8 rounded-2xl border border-[#dadce0] bg-[#f8f9fa] p-5 sm:p-6 shadow-google-sm">
+    <div className="my-8 rounded-2xl border border-line bg-surface p-5 sm:p-6 shadow-card-sm not-prose">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#1a73e8]">
-            <Sparkles className="h-3.5 w-3.5 text-[#1a73e8]" />
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-brand">
+            <Sparkles className="h-3.5 w-3.5 text-brand" />
             <span>Interactive Lab: Subword Tokenizer</span>
           </div>
-          <p className="mt-1 text-xs text-[#5f6368]">
+          <p className="mt-1 text-xs text-muted">
             Type anything below to see how an LLM splits text into numeric subword tokens.
           </p>
         </div>
@@ -82,7 +82,7 @@ export default function TokenizerSandbox() {
               key={key}
               type="button"
               onClick={() => handlePreset(key)}
-              className="rounded-full border border-[#dadce0] bg-white px-3 py-1 text-xs font-medium text-[#3c4043] hover:border-[#1a73e8]/50 hover:bg-[#e8f0fe] hover:text-[#1967d2] transition"
+              className="rounded-full border border-line bg-surface2 px-3 py-1 text-xs font-medium text-body hover:border-brand/50 hover:bg-brand-soft hover:text-brand-ink transition"
             >
               {preset.label}
             </button>
@@ -96,27 +96,27 @@ export default function TokenizerSandbox() {
         rows={3}
         aria-label="Input text to tokenize"
         placeholder="Type any sentence, code snippet, or JSON payload..."
-        className="w-full rounded-xl border border-[#dadce0] bg-white p-3.5 font-mono text-xs sm:text-sm text-[#202124] placeholder-[#80868b] focus:border-[#1a73e8] focus:ring-2 focus:ring-[#1a73e8]/20 focus:outline-none"
+        className="w-full rounded-xl border border-line bg-page p-3.5 font-mono text-xs sm:text-sm text-ink placeholder-muted focus:border-brand focus:ring-2 focus:ring-brand/25 focus:outline-none"
       />
 
       <div className="mt-4">
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#5f6368]">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted">
             Token Stream ({tokenCount} tokens)
           </span>
           <button
             type="button"
             onClick={() => setShowIds((s) => !s)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-[#1a73e8] hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
           >
             <Hash className="h-3 w-3" />
             {showIds ? 'Show Subword Text' : 'Show Numeric Token IDs'}
           </button>
         </div>
 
-        <div className="min-h-[64px] rounded-xl border border-[#dadce0] bg-white p-3 flex flex-wrap gap-1.5 items-start">
+        <div className="min-h-[64px] rounded-xl border border-line bg-page p-3 flex flex-wrap gap-1.5 items-start">
           {tokens.length === 0 ? (
-            <span className="text-xs text-[#80868b] italic">Enter text above to inspect tokens...</span>
+            <span className="text-xs text-muted italic">Enter text above to inspect tokens...</span>
           ) : (
             tokens.map((tok, i) => (
               <span
@@ -134,49 +134,49 @@ export default function TokenizerSandbox() {
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-[#e8eaed] bg-white p-3">
-          <div className="text-[11px] font-medium text-[#5f6368]">Tokens</div>
-          <div className="mt-0.5 text-lg font-bold text-[#202124]">{tokenCount}</div>
+        <div className="rounded-xl border border-line bg-surface2/60 p-3">
+          <div className="text-[11px] font-medium text-muted">Tokens</div>
+          <div className="mt-0.5 text-lg font-bold text-ink">{tokenCount}</div>
         </div>
-        <div className="rounded-xl border border-[#e8eaed] bg-white p-3">
-          <div className="text-[11px] font-medium text-[#5f6368]">Characters</div>
-          <div className="mt-0.5 text-lg font-bold text-[#202124]">{charCount}</div>
+        <div className="rounded-xl border border-line bg-surface2/60 p-3">
+          <div className="text-[11px] font-medium text-muted">Characters</div>
+          <div className="mt-0.5 text-lg font-bold text-ink">{charCount}</div>
         </div>
-        <div className="rounded-xl border border-[#e8eaed] bg-white p-3">
-          <div className="text-[11px] font-medium text-[#5f6368]">Chars / Token</div>
-          <div className="mt-0.5 text-lg font-bold text-[#202124]">{charsPerToken}</div>
+        <div className="rounded-xl border border-line bg-surface2/60 p-3">
+          <div className="text-[11px] font-medium text-muted">Chars / Token</div>
+          <div className="mt-0.5 text-lg font-bold text-ink">{charsPerToken}</div>
         </div>
-        <div className="rounded-xl border border-[#e8eaed] bg-white p-3">
-          <div className="text-[11px] font-medium text-[#5f6368]">Attention Pairs (N²)</div>
-          <div className="mt-0.5 text-lg font-bold text-[#202124]">
+        <div className="rounded-xl border border-line bg-surface2/60 p-3">
+          <div className="text-[11px] font-medium text-muted">Attention Pairs (N²)</div>
+          <div className="mt-0.5 text-lg font-bold text-ink">
             {attentionPairs.toLocaleString()}
           </div>
         </div>
       </div>
 
       <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-        <div className="rounded-xl border border-[#e8eaed] bg-white p-3.5 text-[#3c4043]">
-          <div className="mb-1 flex items-center gap-1.5 font-semibold text-[#1967d2]">
-            <Cpu className="h-3.5 w-3.5" />
+        <div className="rounded-xl border border-line bg-surface2/60 p-3.5 text-body">
+          <div className="mb-1 flex items-center gap-1.5 font-semibold text-brand-ink">
+            <Cpu className="h-3.5 w-3.5 text-brand" />
             <span>Model Tensor Shape</span>
           </div>
           Input IDs shape{' '}
-          <code className="rounded bg-[#f1f3f4] px-1.5 py-0.5 font-mono text-[#202124]">
+          <code className="rounded bg-surface px-1.5 py-0.5 border border-line font-mono text-ink">
             (1, {tokenCount})
           </code>{' '}
           becomes hidden embeddings{' '}
-          <code className="rounded bg-[#f1f3f4] px-1.5 py-0.5 font-mono text-[#202124]">
+          <code className="rounded bg-surface px-1.5 py-0.5 border border-line font-mono text-ink">
             (1, {tokenCount}, d_model)
           </code>
           .
         </div>
-        <div className="rounded-xl border border-[#e8eaed] bg-white p-3.5 text-[#3c4043]">
-          <div className="mb-1 flex items-center gap-1.5 font-semibold text-[#137333]">
-            <DollarSign className="h-3.5 w-3.5" />
+        <div className="rounded-xl border border-line bg-surface2/60 p-3.5 text-body">
+          <div className="mb-1 flex items-center gap-1.5 font-semibold text-ok-ink">
+            <DollarSign className="h-3.5 w-3.5 text-ok" />
             <span>API Compute &amp; Cost Impact</span>
           </div>
           At $2.50 / 1M input tokens, sending this prompt 10,000 times costs{' '}
-          <strong className="text-[#202124]">${costPer10kCalls.toFixed(3)}</strong>.
+          <strong className="text-ink">${costPer10kCalls.toFixed(3)}</strong>.
         </div>
       </div>
     </div>

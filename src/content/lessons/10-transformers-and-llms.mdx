@@ -21,14 +21,17 @@ import WasmPythonRepl from '../../components/interactive/WasmPythonRepl';
 
 ## 1. NLP Foundations: From Word Counts to Dense Vectors
 
-Before Transformers, NLP represented words using three evolutionary steps:
+Before Transformers, NLP represented text across three major paradigms—each exposing a bottleneck that shaped modern LLM design:
 
-1. **TF-IDF (Term Frequency – Inverse Document Frequency):** Sparse keyword vectors counting how often a term appears in a document penalized by how common it is across the entire corpus (still used in lexical search!).
-2. **Word2Vec & GloVe (2013–2014):** Learned **static dense embeddings** from word co-occurrence windows—capturing analogies like $\vec{\text{Paris}} - \vec{\text{France}} + \vec{\text{Japan}} \approx \vec{\text{Tokyo}}$, yet assigning `"bank"` the *exact same vector* in `"river bank"` and `"bank loan"`.
-3. **Subword Tokenizers:** Modern LLMs split text into frequent subwords so vocabularies stay compact (`32K–256K` tokens) with zero out-of-vocabulary unknowns:
-   - **BPE (Byte-Pair Encoding):** Greedily merges the most frequent adjacent character/byte pairs (GPT, Llama 3).
-   - **WordPiece:** Merges pairs that maximize training likelihood rather than raw frequency (BERT).
-   - **SentencePiece:** Treats raw text (including spaces as ` `) as a uniform byte/Unicode stream—ideal for multilingual models with no whitespace boundaries (T5, Gemma).
+1. **TF-IDF (Term Frequency – Inverse Document Frequency):** Sparse vectors of size $|V|$ (`50K–500K`) where each entry scores how often a term appears in a document weighted by how rare it is across the corpus. Fast and still unbeatable for exact lexical matching, **but** `"car"` and `"automobile"` are completely orthogonal (`dot = 0`).
+2. **Word2Vec & GloVe (2013–2014):** Learned **static dense embeddings** (`100–300` dims) from local word co-occurrence windows—capturing linear semantic analogies ($\vec{\text{Paris}} - \vec{\text{France}} + \vec{\text{Japan}} \approx \vec{\text{Tokyo}}$). Yet static vectors suffer from **polysemy blindness**: `"bank"` gets the exact same vector in `"river bank"` and `"bank approved the loan"`.
+3. **Subword Tokenizers:** Word-level vocabularies explode on rare words, typos, and code identifiers, while character-level sequences become **4–5&times;** longer (crushing $O(N^2)$ attention). Subword tokenization strikes the sweet spot with compact vocabularies (`32K–256K` tokens) and zero `<UNK>` out-of-vocabulary failures:
+
+| Tokenizer | Merge Rule | Key Property | Used By |
+| :--- | :--- | :--- | :--- |
+| **BPE (Byte-Pair Encoding)** | Greedily merges the **most frequent** adjacent pair of bytes/characters | Byte-level fallback guarantees any UTF-8 string (emoji, code, CJK) encodes without `<UNK>` | **GPT-4o**, **Llama 3**, **DeepSeek** |
+| **WordPiece** | Merges pairs that maximize **training corpus likelihood** $\frac{P(ab)}{P(a)P(b)}$ | Favors rarer meaningful morphemes over raw frequency alone | **BERT**, DistilBERT |
+| **SentencePiece (Unigram/BPE)** | Treats raw text (including whitespace as `▁`) as one uniform Unicode stream | No language-specific pre-tokenization rules; lossless round-trip decoding | **T5**, **Gemma**, Mistral |
 
 <TokenizerSandbox client:visible />
 
@@ -36,42 +39,77 @@ Before Transformers, NLP represented words using three evolutionary steps:
 
 ## 2. The Transformer Architecture & Variants
 
-Transformers compute **contextual embeddings** via **Scaled Dot-Product Self-Attention**:
+A Transformer turns static input embeddings $X \in \mathbb{R}^{B \times N \times d_{\text{model}}}$ into **contextualized representations** where every token dynamically queries every relevant token in the sequence.
+
+### Inside Multi-Head Self-Attention (With Tensor Shapes)
+
+Given $H$ attention heads with head dimension $d_k = d_{\text{model}} / H$, input $X$ is projected into Queries, Keys, and Values and reshaped to `(B, H, N, d_k)`:
 
 $$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{Q K^T}{\sqrt{d_k}} + M\right) V$$
 
-### Positional Encodings (Injecting Word Order)
-Because Self-Attention sees all tokens in parallel:
-- **Sinusoidal (Original 2017):** Adds fixed sine/cosine waves of varying frequencies to token embeddings.
-- **RoPE (Rotary Position Embeddings):** Rotates $Q$ and $K$ vectors in 2D subspaces proportional to token index—encoding exact *relative distance* cleanly inside dot products (standard in Llama, Gemma, Qwen).
-- **ALiBi (Attention with Linear Biases):** Subtracts a linear distance penalty directly from attention scores, aiding length extrapolation.
+- **Why divide by $\sqrt{d_k}$?** If $q$ and $k$ have unit variance, their dot product $q \cdot k = \sum_{i=1}^{d_k} q_i k_i$ has **variance $d_k$** (standard deviation $\sqrt{d_k}$). Without dividing by $\sqrt{d_k}$, large dot products push `softmax` into flat saturated regions where gradients vanish near zero.
+- **Mask $M$:** In causal decoders, upper-triangular entries (`j > i`) are set to $-\infty$ (`-1e9`) before softmax so token $i$ cannot peek at future token $j$.
+- **Why Multiple Heads?** One head can track syntactic verb-object agreement while another tracks coreference (`"it"` $\to$ `"server"`) or code bracket matching simultaneously across subspaces.
+
+### Positional Encodings (Injecting Order)
+
+Self-attention is permutation-equivariant—without positional signals, `"dog bites man"` and `"man bites dog"` produce identical outputs:
+- **Sinusoidal (Original 2017):** Adds fixed sine/cosine waves of geometric frequencies to input embeddings $X$. Struggles to generalize cleanly far beyond training context lengths.
+- **RoPE (Rotary Position Embeddings):** Multiplies $Q$ and $K$ pairs by a 2D rotation matrix $R_\theta(m)$ at token position $m$. Because rotation matrices compose cleanly ($R_\theta(m)^T R_\theta(n) = R_\theta(n - m)$), the dot product $q_m^T k_n$ depends **strictly on relative distance $n - m$**. Standard in Llama, Qwen, Gemma, and DeepSeek—and easily extended to `128K–1M` tokens via RoPE base frequency scaling (YaRN / NTK-aware scaling).
+- **ALiBi (Attention with Linear Biases):** Adds no vector to $X$ at all; instead subtracts a head-specific linear distance penalty $-m_h |i - j|$ directly from $Q K^T$ attention logits before softmax.
 
 ### Three Transformer Blueprints
+
 | Architecture | Attention Mask | Best Suited For | Iconic Models |
 | :--- | :--- | :--- | :--- |
-| **Encoder-Only** | Bidirectional (sees left &amp; right) | Classification, NER, dense embeddings, reranking | **BERT**, RoBERTa |
-| **Decoder-Only** | Causal (only looks backward) | Autoregressive text/code generation, reasoning, chat | **GPT**, **Llama**, **Claude**, **Gemini** |
-| **Encoder–Decoder** | Bidirectional enc + Causal dec | Sequence-to-sequence translation, summarization | **T5**, BART, Whisper |
+| **Encoder-Only** | Bidirectional (sees left &amp; right) | Classification, NER, dense embeddings, cross-encoder reranking | **BERT**, RoBERTa, BGE |
+| **Decoder-Only** | Causal (only looks backward) | Autoregressive text/code generation, reasoning, tool calling | **GPT**, **Llama**, **Claude**, **Gemini** |
+| **Encoder–Decoder** | Bidirectional enc + Causal dec | Sequence-to-sequence translation, speech-to-text, structured extraction | **T5**, BART, Whisper |
 
 ---
 
 ## 3. Frontier Scaling & Efficiency Innovations
 
-Serving 100B+ parameter Transformers across 128K+ token prompts hit two hardware walls: quadratic $O(N^2)$ attention compute and giant **KV-Cache** VRAM footprints. Five breakthroughs solved them:
+Serving 70B–600B+ parameter Transformers across `128K+` token prompts hits two brutal hardware walls: **HBM memory bandwidth** and **KV-Cache VRAM growth**. Five architectural breakthroughs unlocked modern frontier scale:
 
-1. **FlashAttention:** Reorders attention matrix math into small tiles inside ultra-fast **GPU SRAM** instead of reading/writing huge $N \times N$ matrices to slow HBM VRAM—giving exact mathematical attention **2–4&times; faster** with $O(N)$ memory!
-2. **Grouped-Query Attention (GQA):** Shares each Key/Value head across multiple Query heads (e.g., `32` Q heads sharing `8` KV heads), slashing **KV-Cache size by 4&times;–8&times;** with near-zero quality drop.
-3. **Multi-Head Latent Attention (MLA):** Compresses Keys and Values into a tiny shared low-rank latent vector before caching (DeepSeek-V2/V3), shrinking KV cache even further.
-4. **Mixture of Experts (MoE):** Replaces the single giant Feed-Forward MLP in each layer with **8 to 256 smaller "Expert" MLPs** + a learned router. Every token activates only the **top 2–8 experts**—giving the knowledge capacity of a 400B model at the inference speed of a 30B model!
-5. **Chinchilla Scaling Laws:** Validation loss drops smoothly as a power law when Compute ($C$), Parameters ($N$), and Training Tokens ($D$) scale together (~20 tokens per parameter for compute-optimal training, or 100–2,000&times; overtraining for ultra-cheap small inference models).
+### 1. FlashAttention: Tiling Around the Memory Wall
+Standard attention materializes the full $N \times N$ score and probability matrices in slow GPU **HBM (VRAM)**. For $N = 65{,}536$ tokens (`B=1, H=32, FP16`), one $N \times N$ matrix per layer consumes:
+
+$$32 \times 65{,}536^2 \times 2\text{ bytes} \approx \mathbf{275\text{ GB}}$$
+
+**FlashAttention** uses **online softmax** to split $Q, K, V$ into small blocks that fit inside ultra-fast on-chip **GPU SRAM** (`~20 MB`), fusing masking, softmax, and value multiplication without ever writing the $N \times N$ matrix to HBM. Result: **exact** mathematical attention, **2–4&times; faster**, and **$O(N)$ memory** instead of $O(N^2)$!
+
+### 2. KV-Cache Arithmetic: MHA vs. GQA vs. MLA
+During autoregressive decoding, previously computed $K$ and $V$ tensors are cached so each new token avoids recomputing the entire prompt. For an 80-layer model with $d_{\text{head}} = 128$ in FP16 (`2` bytes/element), compare **per-token KV-cache size**:
+
+- **Standard MHA (`64` Q heads, `64` KV heads):**
+  $$2\text{ (K+V)} \times 80 \times 64 \times 128 \times 2\text{ bytes} = \mathbf{2.62\text{ MB/token}}$$
+  At `128K` context (`131,072` tokens), a *single* user request requires **$343\text{ GB}$ of KV cache**!
+- **Grouped-Query Attention (`64` Q heads sharing `8` KV heads — 8:1 GQA):**
+  Slashes KV heads by **8&times;** down to **$328\text{ KB/token}$** (`42.9 GB` at 128K context) with virtually identical quality.
+- **Multi-Head Latent Attention (MLA — DeepSeek-V2/V3):** Projects Keys and Values down into a tiny shared compressed latent vector $c_{KV}$ (e.g., `512` dims total instead of `64 * 128 * 2 = 16,384`), shrinking KV-cache footprints by **90%+** while preserving full multi-head expressivity when up-projected during compute.
+
+### 3. Mixture of Experts (MoE)
+Dense Transformers run every parameter for every single token (`"the"` costs as many FLOPs as a quantum physics derivation). **MoE** replaces the giant Feed-Forward MLP inside each Transformer block with **8 to 256 smaller Expert MLPs** and a lightweight gating router. Each token activates only the **top-k experts** (e.g., 2 of 16, or 8 of 256 + 1 shared expert), decoupling **total knowledge capacity** (e.g., `671B` params) from **active inference FLOPs** (`37B` active params).
+
+### 4. Chinchilla Scaling Laws vs. Inference-Optimal Overtraining
+DeepMind's **Chinchilla** study (2022) showed that for a fixed **training compute budget** $C \approx 6 N D$, optimal validation loss balances model size $N$ and training tokens $D$ at roughly **$D \approx 20 N$** (`~20` tokens per parameter). However, if you serve an `8B` model to millions of users, inference cost dominates training cost—so modern open-weights labs deliberately **overtrain** smaller models on **100&times;–2,000&times;** more tokens (e.g., Llama 3 8B on **15 trillion tokens** = ~1,875 tokens/param) to pack frontier intelligence into fast, cheap weights.
 
 <KeyTakeaway title="Why Modern LLMs Can Read 1M+ Tokens Fast">
-  Combining <strong>RoPE</strong> (relative positions), <strong>FlashAttention</strong> (linear SRAM tiling), and <strong>GQA / MLA</strong> (compressed KV caching) transformed attention from a 512-token limit in 2018 to multi-million-token windows today.
+  Combining <strong>RoPE</strong> (relative positions), <strong>FlashAttention</strong> (HBM-saving SRAM tiling), and <strong>GQA / MLA</strong> (compressed KV caching) transformed attention from a 512-token bottleneck in 2018 to million-token context windows today.
 </KeyTakeaway>
 
 ---
 
-## 4. Hands-On Lab: Scaled Dot-Product Causal Self-Attention in NumPy
+## 4. Common Pitfalls & Engineering Intuition
+
+- **Memory-Bound Decoding vs. Compute-Bound Prefill:** Prompt ingestion (**prefill**) processes all $N$ tokens in parallel via dense matrix-matrix multiplies (**compute-bound**). Token generation (**decode**) produces 1 token at a time, streaming huge weight matrices and the KV cache from VRAM for a tiny vector-matrix multiply (**memory-bandwidth-bound**). That's why batching users and shrinking KV cache (GQA/MLA, FP8 KV) boosts decode throughput far more than adding raw TFLOPs.
+- **MoE Router Collapse:** Without an auxiliary **load-balancing loss**, an MoE router quickly sends 90% of tokens to the same 2 "favorite" experts, starving the other experts of gradients and creating severe multi-GPU straggler stalls.
+- **Tokenizer Fertility Tax:** A `32K` English-heavy BPE tokenizer can split non-English text or whitespace-indented Python into **2–4&times;** more tokens than a `128K–256K` multilingual/code-aware tokenizer—silently cutting effective context window and doubling latency/cost!
+
+---
+
+## 5. Hands-On Lab: Scaled Dot-Product Causal Self-Attention in NumPy
 
 Execute the Transformer attention mechanism over 3 tokens and observe how causal masking blocks future token leakage while blending Value vectors!
 
@@ -112,7 +150,7 @@ print("\\nContextualized Output Tensor shape:", output.shape)`}
 
 ---
 
-## 5. Knowledge Check
+## 6. Knowledge Check
 
 <QuizCard
   client:visible
@@ -126,4 +164,60 @@ print("\\nContextualized Output Tensor shape:", output.shape)`}
   ]}
   correctIndex={1}
   explanation="MoE models store massive total parameters across many experts, yet only route each token through a few active experts per layer—decoupling total parameter knowledge from per-token FLOPs."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-10-q2"
+  question="Why does Scaled Dot-Product Attention divide Q @ K^T by sqrt(d_k) before applying softmax?"
+  options={[
+    "To keep dot-product variance near 1 so softmax does not saturate into tiny, near-zero gradients as head dimension d_k grows",
+    "To force all attention weights to become negative numbers",
+    "To convert floating-point tensors into 8-bit integers",
+    "To remove the need for causal masking in decoder models"
+  ]}
+  correctIndex={0}
+  explanation="When elements of Q and K have variance 1, their dot product has variance d_k. Scaling by 1/sqrt(d_k) restores unit variance so softmax stays in a sensitive, well-conditioned gradient regime."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-10-q3"
+  question="A model has 64 Query heads and switches from standard MHA (64 KV heads) to GQA with 8 KV heads. How does the per-token KV-cache VRAM footprint change?"
+  options={[
+    "It increases by 8x",
+    "It stays identical because Query heads did not change",
+    "It shrinks by 8x because 8 Query heads now share each cached Key/Value head",
+    "It drops to zero bytes"
+  ]}
+  correctIndex={2}
+  explanation="KV-cache memory depends on the number of Key/Value heads, not Query heads. Reducing KV heads from 64 to 8 cuts KV-cache VRAM usage and memory-bandwidth traffic by 8x."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-10-q4"
+  question="How does FlashAttention speed up attention 2-4x and cut memory from O(N^2) to O(N) without changing the exact mathematical output?"
+  options={[
+    "It drops 90% of tokens randomly before computing attention",
+    "It approximates softmax with a linear ReLU activation",
+    "It trains a smaller student model to imitate attention",
+    "It tiles Q, K, and V blocks inside fast on-chip GPU SRAM using online softmax so the huge N x N attention matrix is never written to slow HBM"
+  ]}
+  correctIndex={3}
+  explanation="Standard attention is bottlenecked by reading and writing the quadratic N x N score matrix to HBM VRAM. FlashAttention fuses tiled matmuls and online softmax inside on-chip SRAM, achieving exact output with O(N) memory."
+/>
+
+<QuizCard
+  client:visible
+  quizId="mod-10-q5"
+  question="Why do modern open-weight labs train an 8B model on 15 trillion tokens (~1,875 tokens/param) instead of stopping at the Chinchilla compute-optimal 160B tokens (~20 tokens/param)?"
+  options={[
+    "Smaller models cannot overfit no matter how many tokens they see",
+    "Overtraining packs higher accuracy into a small parameter count whose inference cost across millions of served requests is vastly cheaper than serving a larger Chinchilla-optimal model",
+    "Chinchilla scaling laws only apply to convolutional neural networks",
+    "Training on more tokens eliminates the need for post-training alignment"
+  ]}
+  correctIndex={1}
+  explanation="Chinchilla optimizes loss per training FLOP, not per inference FLOP. When a model is served at massive scale, paying extra one-time training compute to overtrain a compact 8B model saves huge ongoing GPU serving costs."
 />
