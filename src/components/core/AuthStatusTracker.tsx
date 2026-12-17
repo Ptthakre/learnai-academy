@@ -194,9 +194,9 @@ export default function AuthStatusTracker({ totalModules }: AuthStatusTrackerPro
               setMode('login');
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-brand-solid px-3 py-1.5 sm:px-4 text-[11px] sm:text-xs font-semibold text-white hover:bg-brand-hover shadow-card-sm transition whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-full bg-brand-solid px-2.5 py-1.5 sm:px-4 text-[11px] sm:text-xs font-semibold text-white hover:bg-brand-hover shadow-card-sm transition whitespace-nowrap"
           >
-            <User className="h-3.5 w-3.5" />
+            <User className="hidden sm:inline-block h-3.5 w-3.5" />
             <span>Sign In</span>
           </button>
         )}
